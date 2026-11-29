@@ -120,7 +120,18 @@ def build_translator(pv: dict[str, Any], main_llm: Any) -> Any:
                or os.environ.get("NIUTRANS_API_KEY", "").strip())
         if key:
             from .llm import NiuTransLLM
-            return NiuTransLLM(key)
+            primary = NiuTransLLM(key)
+            # 额度用尽（13001）/QPS 超限（10001）时退回网关强模型：翻译慢一点，
+            # 总比整条链空着、用户切语言看到中文强。链的顺序由 TranslatorChain
+            # 保证——主客户端抛错才走下一个。
+            base = getattr(main_llm, "base_url", "") or gateway_url(pv)
+            if base:
+                return TranslatorChain([
+                    primary,
+                    GatewayLLM(base, provider="", model="deepseek-v4.1-flash-1017",
+                               timeout_s=20.0, retry_after=0.0),
+                ])
+            return primary
         # 没拿到 key：不要带着 `niutrans` 这个网关不认识的端点名去请求——
         # 那会返回「端点 niutrans 不存在」，把"密钥没接进来"伪装成配置写错。
         # 干净地退回网关默认后端，翻译继续可用（只是模型换回 DeepSeek）。
