@@ -397,8 +397,10 @@ for gone, why in (
     if gone in admin_css or gone in admin_js:
         errors.append(f"[ui] 不该再有{why}：{gone}")
 # 段说明只在 sif-head 里出现一次：内容区顶上不再压一段引导语。
-if admin_js.count('class="scfg-lead') != 0:
-    errors.append(f"[ui] 站点页不应再有内容区引导语 scfg-lead，实为 {admin_js.count('class=\"scfg-lead')} 条")
+n_scfg_lead = admin_js.count('class="scfg-lead')
+if n_scfg_lead != 0:
+    # 不在 f-string 表达式里写转义引号：Python 3.12 才允许，本项目仍要支持 3.11。
+    errors.append(f"[ui] 站点页不应再有内容区引导语 scfg-lead，实为 {n_scfg_lead} 条")
 # 段头必须是全站通用的 .sec-head：h3 + hint，不再有这一页独有的标题结构。
 if '<header class="sec-head"><h3>' not in admin_js:
     errors.append("[ui] 站点页段头应由 section() 统一渲染成 .sec-head（h3 + hint）")
