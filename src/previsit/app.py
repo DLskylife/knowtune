@@ -209,6 +209,12 @@ class ConfigReq(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
 
 
+class SummaryReq(BaseModel):
+    """就诊小结：把整场问诊压成一张可带走的结构化卡片。"""
+    session_id: str = Field(min_length=1, max_length=64)
+    ui_lang: str = Field(default="", max_length=8)
+
+
 def _runtime(eng: ChatEngine) -> dict:
     """参数面板顶部那行"现在实际在用什么"：配置写的是想要什么，这里报真的。"""
     llm = eng.llm
@@ -364,6 +370,18 @@ def create_app(engine: ChatEngine | None = None) -> FastAPI:
         if not sess:
             raise HTTPException(404, "会话不存在")
         return eng.view(sess)
+
+    @app.post("/api/previsit/summary")
+    def summary(req: SummaryReq) -> dict:
+        """生成就诊小结。模型只填字段，格式校验在 engine.summarize 里。"""
+        sess = store.get(req.session_id)
+        if not sess:
+            raise HTTPException(404, "会话不存在或已过期，请点「重新开始」")
+        try:
+            data = eng.summarize(sess, lang=req.ui_lang or None)
+        except ChatError as exc:
+            raise HTTPException(503, str(exc)) from None
+        return {"session_id": req.session_id, "summary": data}
 
     return app
 

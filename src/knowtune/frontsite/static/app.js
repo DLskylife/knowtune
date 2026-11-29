@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.61";
+window.SITE_BUILD = "1.7.62";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -85,6 +85,24 @@ const T = {
     readerLoading: "يۈكلەش…",
     readerDocs: "بىبلىئوگرافىيە",
     readerPage: (n) => `${n}-بەت`,
+    // 预问诊就诊小结
+    pvSumBtn: "داۋالاشنىڭ خۇلاسىسى",
+    pvSumTitle: "داۋالاشنىڭ خۇلاسىسى",
+    pvSumChief: "ئاساسلىق ئەرز",
+    pvSumDuration: "كېسەللىك جەريانى",
+    pvSumAccompany: "قوشۇمچە كېسەللىك ئالامەتلىرى",
+    pvSumHistory: "ئۆتمۈش ۋە دورا",
+    pvSumRed: "دەرھال داۋالاشقا ئېھتىياجلىق بولغان سىگناللار",
+    pvSumDept: "تەۋسىيە قىلىنغان تارماقلار",
+    pvSumUrgency: "جىددىي ۋە ئاستا",
+    pvSumAdvice: "تەكلىپ",
+    pvUrgEmergency: "دەرھال دوختۇرغا كۆرۈنۈڭ",
+    pvUrg24: "24 سائەت ئىچىدە",
+    pvUrgRoutine: "ئادەتتىكى ئامبۇلاتورىيە",
+    pvSumCopy: "كۆچۈرۈش",
+    pvSumAgain: "قايتا ھاسىل قىلىش",
+    pvSumNeed: "كەم دېگەندە ئىككى قېتىم مەسلىھەت سوراشنى تاماملاڭ",
+    pvSumBusy: "ھاسىل قىلىنىۋاتىدۇ…",
     netErr: "تور ئۇلىنىشى ئۈزۈلدى، قايتا سىناڭ.",
     srvErr: "مۇلازىمەت ۋاقىتلىق ئىشلىمەيۋاتىدۇ.",
     modelErr: "جاۋاب مۇلازىمىتى تېخى ئۇلانمىدى، سەل تۇرۇپ قايتا سىناڭ.",
@@ -187,6 +205,24 @@ const T = {
     readerLoading: "加载中…",
     readerDocs: "书目",
     readerPage: (n) => `第 ${n} 页`,
+    // 预问诊就诊小结
+    pvSumBtn: "就诊小结",
+    pvSumTitle: "就诊小结",
+    pvSumChief: "主诉",
+    pvSumDuration: "病程",
+    pvSumAccompany: "伴随症状",
+    pvSumHistory: "既往与用药",
+    pvSumRed: "需要立即就医的信号",
+    pvSumDept: "建议科室",
+    pvSumUrgency: "急缓",
+    pvSumAdvice: "建议",
+    pvUrgEmergency: "立即就医",
+    pvUrg24: "24 小时内",
+    pvUrgRoutine: "普通门诊",
+    pvSumCopy: "复制",
+    pvSumAgain: "重新生成",
+    pvSumNeed: "至少完成两轮问诊",
+    pvSumBusy: "生成中…",
     netErr: "网络连接中断，请重试。",
     srvErr: "服务暂时不可用。",
     modelErr: "答案服务还没连上，稍后再试。",
@@ -267,6 +303,24 @@ const T = {
     readerLoading: "Loading…",
     readerDocs: "Contents",
     readerPage: (n) => `p.${n}`,
+    // Previsit visit summary
+    pvSumBtn: "Visit summary",
+    pvSumTitle: "Visit summary",
+    pvSumChief: "Chief complaint",
+    pvSumDuration: "Duration",
+    pvSumAccompany: "Accompanying symptoms",
+    pvSumHistory: "History & medication",
+    pvSumRed: "Seek care immediately",
+    pvSumDept: "Suggested department",
+    pvSumUrgency: "Urgency",
+    pvSumAdvice: "Advice",
+    pvUrgEmergency: "Emergency now",
+    pvUrg24: "Within 24h",
+    pvUrgRoutine: "Routine visit",
+    pvSumCopy: "Copy",
+    pvSumAgain: "Regenerate",
+    pvSumNeed: "Complete at least two turns first",
+    pvSumBusy: "Generating…",
     netErr: "Connection lost. Please retry.",
     srvErr: "Service temporarily unavailable.",
     modelErr: "The answer service is not connected yet. Please retry shortly.",
@@ -1945,6 +1999,17 @@ function renderSideHead() {
       browse.title = t.readerBrowse || "";
     }
   }
+  // 预问诊小结按钮：只有预问诊板卡、并且已经开场时才出现。
+  const sumBtn = $("btnPvSum");
+  if (sumBtn) {
+    const onPv = view === "pv" && !!pv.sid;
+    sumBtn.hidden = !onPv;
+    if (onPv) {
+      sumBtn.textContent = t.pvSumBtn || "";
+      sumBtn.title = (pv.turns || []).length >= 2 ? (t.pvSumBtn || "") : (t.pvSumNeed || "");
+    }
+  }
+  if (view !== "pv" && $("pvSum")) pvSumShow(false);
 }
 
 function applyViewCopy() {
@@ -2058,6 +2123,8 @@ function pvReset() {
   busy = false;
   syncSend();
   scrollToBottom();
+  pvSyncSumBtn();
+  if ($("pvSum")) pvSumShow(false);
 }
 
 function enterPv() {
@@ -2290,6 +2357,131 @@ function pvRender(d) {
   });
   follow = true;
   scrollToBottom();
+  pvSyncSumBtn();
+}
+
+/* --------------------------------------------------------- 就诊小结
+
+   预问诊的产物，不是聊天流水的一部分：生成一次、可复制带走，关掉不丢。
+   字段由后端约束（chief/duration/…/urgency），前端只负责画和翻译。 */
+
+let pvSumData = null;
+
+function pvSumShow(on) {
+  const box = $("pvSum");
+  if (!box) return;
+  box.hidden = !on;
+}
+
+function pvSyncSumBtn() {
+  const btn = $("btnPvSum");
+  if (!btn) return;
+  const on = view === "pv" && !!pv.sid;
+  btn.hidden = !on;
+  if (on) {
+    btn.textContent = t.pvSumBtn || "";
+    btn.title = (pv.turns || []).length >= 2 ? (t.pvSumBtn || "") : (t.pvSumNeed || "");
+  }
+}
+
+function pvSumPaint() {
+  const s = pvSumData || {};
+  const body = $("pvSumBody");
+  body.innerHTML = "";
+  const add = (label, value, cls) => {
+    const empty = !value || (Array.isArray(value) && !value.length);
+    if (empty) return;
+    const row = document.createElement("div");
+    row.className = "pv-sum-row" + (cls ? " " + cls : "");
+    const k = document.createElement("div");
+    k.className = "pv-sum-k";
+    k.textContent = label;
+    const v = document.createElement("div");
+    v.className = "pv-sum-v";
+    v.dir = "auto";
+    v.textContent = Array.isArray(value) ? value.join("；") : String(value);
+    row.append(k, v);
+    body.appendChild(row);
+  };
+  add(t.pvSumChief, s.chief);
+  add(t.pvSumDuration, s.duration);
+  add(t.pvSumAccompany, s.accompanying);
+  add(t.pvSumHistory, s.history);
+  if (s.red_flags && s.red_flags.length) {
+    const warn = document.createElement("div");
+    warn.className = "pv-sum-warn";
+    warn.textContent = `${t.pvSumRed}：${s.red_flags.join("；")}`;
+    body.appendChild(warn);
+  }
+  add(t.pvSumDept, s.dept);
+  const urgLabel = s.urgency === "emergency" ? t.pvUrgEmergency
+    : s.urgency === "24h" ? t.pvUrg24 : t.pvUrgRoutine;
+  add(t.pvSumUrgency, urgLabel, "pv-sum-urg is-" + (s.urgency || "routine"));
+  add(t.pvSumAdvice, s.advice);
+  $("pvSumCopy").disabled = false;
+}
+
+async function pvSumOpen() {
+  if (!pv.sid) return;
+  pvSumShow(true);
+  pvSumData = null;
+  $("pvSumTitle").textContent = t.pvSumTitle || "";
+  $("pvSumSub").textContent = "";
+  $("pvSumBody").textContent = t.pvSumBusy || "…";
+  $("pvSumCopy").textContent = t.pvSumCopy || "";
+  $("pvSumAgain").textContent = t.pvSumAgain || "";
+  $("pvSumCopy").disabled = true;
+  try {
+    const d = await pvPost("/api/previsit/summary",
+      { session_id: pv.sid, ui_lang: uiLang });
+    pvSumData = d.summary || {};
+    pvSumPaint();
+  } catch (err) {
+    $("pvSumBody").textContent = t.srvErr || "…";
+    console.warn("[previsit] summary", err);
+  }
+}
+
+function pvSumCopyText() {
+  const s = pvSumData || {};
+  const lines = [t.pvSumTitle];
+  const push = (k, v) => {
+    if (!v || (Array.isArray(v) && !v.length)) return;
+    lines.push(`${k}：${Array.isArray(v) ? v.join("；") : v}`);
+  };
+  push(t.pvSumChief, s.chief);
+  push(t.pvSumDuration, s.duration);
+  push(t.pvSumAccompany, s.accompanying);
+  push(t.pvSumHistory, s.history);
+  push(t.pvSumRed, s.red_flags);
+  push(t.pvSumDept, s.dept);
+  push(t.pvSumUrgency, s.urgency === "emergency" ? t.pvUrgEmergency
+    : s.urgency === "24h" ? t.pvUrg24 : t.pvUrgRoutine);
+  push(t.pvSumAdvice, s.advice);
+  return lines.join("\n");
+}
+
+if ($("btnPvSum")) {
+  $("btnPvSum").onclick = pvSumOpen;
+  $("pvSumClose").onclick = () => pvSumShow(false);
+  $("pvSum").addEventListener("click", (ev) => {
+    if (ev.target.dataset && ev.target.dataset.pvsumClose !== undefined) {
+      pvSumShow(false);
+    }
+  });
+  $("pvSumAgain").onclick = pvSumOpen;
+  $("pvSumCopy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(pvSumCopyText());
+      $("pvSumCopy").textContent = t.copied || "";
+      setTimeout(() => { $("pvSumCopy").textContent = t.pvSumCopy || ""; }, 1500);
+    } catch (err) {
+      console.warn("[previsit] copy", err);
+    }
+  };
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !$("pvSum").hidden) pvSumShow(false);
+  });
 }
 
 function pvFail(err) {
@@ -2452,6 +2644,8 @@ function setLangMode(on) {
   try { localStorage.setItem(LANG_KEY, uiLang); } catch (e) { /* 隐私模式忽略 */ }
   t = T[uiLang] || T[info.lang];
   applyChrome();          // 内含 renderLangSwitch：高亮跟着走
+  // 小结是"按当时语言生成的一份文本"，切语言后不混着显示，关掉重开。
+  if ($("pvSum")) pvSumShow(false);
   // 切语言就是纯渲染：译文在提问收尾时由后端 localized 事件一次备好、
   // 已写进本地会话记录，这里只是从 rec 里换一份文本重画，零网络零等待。
   // 老会话（升级前生成的、没有译文）见下方 legacy 兜底，不影响这条主路。

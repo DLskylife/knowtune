@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -85,6 +86,45 @@ def _acceptable(direction: str, out: str) -> bool:
 
 class ChatError(RuntimeError):
     """模型没接上 / 调用失败。壳子不兜底，交给调用方报 503。"""
+
+
+# ---------------------------------------------------------------- 就诊小结
+# 小结是"从对话里抽取固定字段"，不引入新的判断逻辑：字段由模型填，
+# 格式由这里兜住。解析失败宁可报错让用户重试，也不拿一段散文糊上去。
+
+def _s(v: Any) -> str:
+    return str(v or "").strip()
+
+
+def _ls(v: Any) -> list[str]:
+    if isinstance(v, list):
+        return [str(x).strip() for x in v if str(x).strip()]
+    one = _s(v)
+    return [one] if one else []
+
+
+def _urgency(v: Any) -> str:
+    u = str(v or "").strip().lower()
+    return u if u in ("emergency", "24h", "routine") else "routine"
+
+
+def _extract_json(text: str) -> dict[str, Any]:
+    """从模型输出里抠出 JSON 对象：容忍 ```json 围栏和前后废话。"""
+    t = (text or "").strip()
+    if t.startswith("```"):
+        t = t.strip("`").strip()
+        if t[:4].lower() == "json":
+            t = t[4:].strip()
+    i, j = t.find("{"), t.rfind("}")
+    if i < 0 or j <= i:
+        raise ChatError("模型没有返回结构化小结")
+    try:
+        data = json.loads(t[i:j + 1])
+    except json.JSONDecodeError as exc:
+        raise ChatError("小结格式解析失败，请重试") from exc
+    if not isinstance(data, dict):
+        raise ChatError("小结格式不对，请重试")
+    return data
 
 
 class ChatEngine:
@@ -332,6 +372,85 @@ class ChatEngine:
             "state": "open",
             "turns": list(sess.get("turns") or []),
         }
+
+    def summarize(self, sess: dict[str, Any], *, lang: str | None = None) -> dict[str, Any]:
+        """把整场问诊压成一张可以带给医生的结构化小结。
+
+        模型只负责"填字段"；字段集合、默认值和急缓枚举都在这里定死，
+        这样前端拿到的永远是可渲染的结构，而不是一段散文。
+        """
+        turns = [t for t in (sess.get("turns") or [])
+                 if (t.get("content") or "").strip()]
+        if not turns:
+            raise ChatError("还没有对话内容，先完成一轮问诊")
+        if self.llm is None:
+            raise ChatError("预问诊没有接上模型")
+
+        lines: list[str] = []
+        for t in turns[-24:]:
+            who = "患者" if t.get("role") == "user" else "助手"
+            txt = (t.get("content_int") or t.get("content") or "").strip()
+            if txt:
+                lines.append(f"{who}：{txt}")
+        sys = (
+            "你是分诊助手。根据问诊对话输出一个 JSON 对象，不要解释、不要代码块。"
+            "字段：chief（主诉，一句话）、duration（病程）、"
+            "accompanying（伴随症状，字符串数组）、history（既往史与用药）、"
+            "red_flags（需要立即就医的信号，字符串数组，没有就空数组）、"
+            "dept（建议就诊科室）、urgency（只能是 emergency / 24h / routine）、"
+            "advice（给患者的一句话建议）。全部用简体中文书写。"
+        )
+        try:
+            raw = self.llm.complete(
+                [{"role": "system", "content": sys},
+                 {"role": "user", "content": "\n".join(lines)}],
+                temperature=0.1, max_tokens=700,
+            )
+        except Exception as exc:
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            raise ChatError(FALLBACK_UNAVAILABLE) from exc
+
+        data = _extract_json(raw or "")
+        out = {
+            "chief": _s(data.get("chief")),
+            "duration": _s(data.get("duration")),
+            "accompanying": _ls(data.get("accompanying")),
+            "history": _s(data.get("history")),
+            "red_flags": _ls(data.get("red_flags")),
+            "dept": _s(data.get("dept")),
+            "urgency": _urgency(data.get("urgency")),
+            "advice": _s(data.get("advice")),
+        }
+        if (lang or sess.get("lang")) == "ug":
+            self._translate_summary(out)
+        return out
+
+    def _translate_summary(self, out: dict[str, Any]) -> None:
+        """把小结的值译成维语。行数对不上就整体保留中文——半维半中比中文更难读。"""
+        slots: list[tuple[str, int]] = []
+        texts: list[str] = []
+        for key in ("chief", "duration", "history", "dept", "advice"):
+            if out.get(key):
+                slots.append((key, -1))
+                texts.append(out[key])
+        for key in ("accompanying", "red_flags"):
+            for i, item in enumerate(out.get(key) or []):
+                slots.append((key, i))
+                texts.append(item)
+        if not texts:
+            return
+        translated = self._translate("\n".join(texts), "zh2ug")
+        lines = (translated or "").split("\n")
+        if len(lines) != len(texts):
+            return
+        for (key, idx), val in zip(slots, lines):
+            val = val.strip()
+            if not val:
+                return
+            if idx < 0:
+                out[key] = val
+            else:
+                out[key][idx] = val
 
     # ---------------------------------------------------------------- 模型
     def _say(self, sid: str, user_text: str, *, store_nudge: bool,

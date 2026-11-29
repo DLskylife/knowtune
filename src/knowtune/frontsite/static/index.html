@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ئۇيغۇر تېبابىتى بىلىم سوئال-جاۋاب سىستېمىسى</title>
-<link rel="stylesheet" href="/style.css?v=1.7.61">
+<link rel="stylesheet" href="/style.css?v=1.7.62">
 <link rel="icon" href="data:,">
 <script>
   /*
@@ -16,7 +16,7 @@
    * 版本」，不是「刷过一次」——早先写死 "1"，第一次升级刷过之后，后面
    * 每次升级都被这枚标记挡住，浏览器一直跑旧 JS，界面修了也看不见。
    */
-  window.SITE_REQ_BUILD = "1.7.61";
+  window.SITE_REQ_BUILD = "1.7.62";
   addEventListener("load", function () {
     if (window.SITE_BUILD === window.SITE_REQ_BUILD) return;
     const key = "knowtune.site.reloaded";
@@ -135,6 +135,9 @@
             <span id="kbBtnLabel"></span>
           </button>
           <span class="grow"></span>
+          <!-- 预问诊专用：把这一场对话压成可带走的小结。只在预问诊板块、
+               且已经有至少两轮问答时出现。 -->
+          <button class="pv-sum" id="btnPvSum" type="button" hidden></button>
           <button class="send" id="btnSend" type="button" disabled>
             <svg class="ico-send" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/>
@@ -202,6 +205,27 @@
     </footer>
   </section>
 </div>
-<script src="/app.js?v=1.7.61"></script>
+<!-- 就诊小结：预问诊的产物，不是聊天记录的一部分。
+     关掉不会丢，下次点「就诊小结」重新生成。 -->
+<div class="reader" id="pvSum" hidden>
+  <div class="reader-mask" data-pvsum-close></div>
+  <section class="reader-panel" role="dialog" aria-modal="true" aria-labelledby="pvSumTitle">
+    <header class="reader-head">
+      <div class="reader-heading">
+        <p class="reader-title" id="pvSumTitle"></p>
+        <p class="reader-sub" id="pvSumSub"></p>
+      </div>
+      <div class="reader-tools">
+        <button class="reader-btn" id="pvSumCopy" type="button"></button>
+        <button class="reader-x" id="pvSumClose" type="button" aria-label="close">×</button>
+      </div>
+    </header>
+    <div class="reader-body pv-sum-body" id="pvSumBody"></div>
+    <footer class="reader-foot">
+      <button class="reader-btn" id="pvSumAgain" type="button"></button>
+    </footer>
+  </section>
+</div>
+<script src="/app.js?v=1.7.62"></script>
 </body>
 </html>

@@ -1010,3 +1010,24 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
   .reader-head { flex-wrap: wrap; }
   .reader-select { max-width: 140px; }
 }
+
+
+/* ---------- 就诊小结 ---------- */
+.pv-sum { height: 32px; padding: 0 12px; margin-inline-end: 8px;
+  border: 1px solid var(--acc-line); border-radius: 9px; background: var(--acc-soft);
+  color: var(--acc-2); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.pv-sum[hidden] { display: none; }
+.pv-sum:hover { border-style: solid; }
+.pv-sum-body { display: flex; flex-direction: column; gap: 10px; }
+.pv-sum-row { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: start; }
+.pv-sum-k { font-size: 12px; color: var(--ink-3); padding-top: 2px; }
+.pv-sum-v { font-size: 14px; color: var(--ink); line-height: 1.8; }
+.pv-sum-warn { padding: 10px 12px; border-radius: 10px; background: var(--warn-soft);
+  color: var(--warn); font-size: 13.5px; line-height: 1.7; }
+.pv-sum-urg .pv-sum-v { font-weight: 600; }
+.pv-sum-urg.is-emergency .pv-sum-v { color: var(--warn); }
+.pv-sum-urg.is-24h .pv-sum-v { color: var(--gold); }
+.pv-sum-urg.is-routine .pv-sum-v { color: var(--acc-2); }
+@media (max-width: 640px) {
+  .pv-sum-row { grid-template-columns: 88px 1fr; }
+}
