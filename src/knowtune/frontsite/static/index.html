@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ئۇيغۇر تېبابىتى بىلىم سوئال-جاۋاب سىستېمىسى</title>
-<link rel="stylesheet" href="/style.css?v=1.7.62">
+<link rel="stylesheet" href="/style.css?v=1.7.63">
 <link rel="icon" href="data:,">
 <script>
   /*
@@ -16,7 +16,7 @@
    * 版本」，不是「刷过一次」——早先写死 "1"，第一次升级刷过之后，后面
    * 每次升级都被这枚标记挡住，浏览器一直跑旧 JS，界面修了也看不见。
    */
-  window.SITE_REQ_BUILD = "1.7.62";
+  window.SITE_REQ_BUILD = "1.7.63";
   addEventListener("load", function () {
     if (window.SITE_BUILD === window.SITE_REQ_BUILD) return;
     const key = "knowtune.site.reloaded";
@@ -49,6 +49,8 @@
     <!-- 古籍原文阅读：只在古籍板块出现，点开直接进书目/首卷。
          维医问答的引用也能点开同一套阅读器看原段，但入口藏在引用条目上。 -->
     <button class="side-browse" id="btnBrowse" type="button" hidden></button>
+    <!-- 体质自测：只在维医板块出现。 -->
+    <button class="side-browse" id="btnQuiz" type="button" hidden></button>
 
     <!-- 新对话：整栏一颗通栏按钮，和参考界面同一个位置、同一个分量。
          以前藏在「对话」标题行的一个小加号里——三栏并排之后，那颗加号
@@ -226,6 +228,27 @@
     </footer>
   </section>
 </div>
-<script src="/app.js?v=1.7.62"></script>
+<!-- 体质自测：8 题四选一，结果给体质倾向与调养建议。
+     题目与维语文案来自 /quiz.json，前端只做计分与渲染。 -->
+<div class="reader" id="quiz" hidden>
+  <div class="reader-mask" data-quiz-close></div>
+  <section class="reader-panel quiz-panel" role="dialog" aria-modal="true" aria-labelledby="quizTitle">
+    <header class="reader-head">
+      <div class="reader-heading">
+        <p class="reader-title" id="quizTitle"></p>
+        <p class="reader-sub" id="quizSub"></p>
+      </div>
+      <div class="reader-tools">
+        <button class="reader-x" id="quizClose" type="button" aria-label="close">×</button>
+      </div>
+    </header>
+    <div class="reader-body" id="quizBody"></div>
+    <footer class="reader-foot">
+      <button class="reader-btn" id="quizMain" type="button"></button>
+      <button class="reader-btn" id="quizAgain" type="button" hidden></button>
+    </footer>
+  </section>
+</div>
+<script src="/app.js?v=1.7.63"></script>
 </body>
 </html>

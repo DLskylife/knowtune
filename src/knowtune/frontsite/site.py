@@ -471,6 +471,11 @@ def build_site(spec, state: Any) -> FastAPI:
     def css() -> FileResponse:
         return FileResponse(_static("style.css"), media_type="text/css")
 
+    @app.get("/quiz.json")
+    def quiz_json() -> FileResponse:
+        """体质自测题库（中文 + 维吾尔语）。前端按界面语言取一份。"""
+        return FileResponse(_static("quiz.json"), media_type="application/json")
+
     @app.get("/api/info")
     def info() -> dict:
         s = _cur()

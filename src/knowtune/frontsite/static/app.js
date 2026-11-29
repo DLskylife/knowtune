@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.62";
+window.SITE_BUILD = "1.7.63";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -103,6 +103,7 @@ const T = {
     pvSumAgain: "قايتا ھاسىل قىلىش",
     pvSumNeed: "كەم دېگەندە ئىككى قېتىم مەسلىھەت سوراشنى تاماملاڭ",
     pvSumBusy: "ھاسىل قىلىنىۋاتىدۇ…",
+    quizBtn: "مىزاج سىناش",
     netErr: "تور ئۇلىنىشى ئۈزۈلدى، قايتا سىناڭ.",
     srvErr: "مۇلازىمەت ۋاقىتلىق ئىشلىمەيۋاتىدۇ.",
     modelErr: "جاۋاب مۇلازىمىتى تېخى ئۇلانمىدى، سەل تۇرۇپ قايتا سىناڭ.",
@@ -223,6 +224,7 @@ const T = {
     pvSumAgain: "重新生成",
     pvSumNeed: "至少完成两轮问诊",
     pvSumBusy: "生成中…",
+    quizBtn: "体质自测",
     netErr: "网络连接中断，请重试。",
     srvErr: "服务暂时不可用。",
     modelErr: "答案服务还没连上，稍后再试。",
@@ -321,6 +323,7 @@ const T = {
     pvSumAgain: "Regenerate",
     pvSumNeed: "Complete at least two turns first",
     pvSumBusy: "Generating…",
+    quizBtn: "Temperament quiz",
     netErr: "Connection lost. Please retry.",
     srvErr: "Service temporarily unavailable.",
     modelErr: "The answer service is not connected yet. Please retry shortly.",
@@ -2009,6 +2012,17 @@ function renderSideHead() {
       sumBtn.title = (pv.turns || []).length >= 2 ? (t.pvSumBtn || "") : (t.pvSumNeed || "");
     }
   }
+  // 体质自测：维医板块的入口；切走时把面板收起来。
+  const quizBtn = $("btnQuiz");
+  if (quizBtn) {
+    const onMed = view === "med";
+    quizBtn.hidden = !onMed;
+    if (onMed) {
+      quizBtn.textContent = t.quizBtn || "";
+      quizBtn.title = t.quizBtn || "";
+    }
+  }
+  if (view !== "med" && $("quiz")) quizShow(false);
   if (view !== "pv" && $("pvSum")) pvSumShow(false);
 }
 
@@ -2481,6 +2495,177 @@ if ($("btnPvSum")) {
   };
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape" && !$("pvSum").hidden) pvSumShow(false);
+  });
+}
+
+/* --------------------------------------------------------- 体质自测
+
+   8 题四选一，每个选项对应一种体液（次序固定：胆液质/血液质/黏液质/黑胆质），
+   选完按计数给倾向。题库与维语文案在 /quiz.json，前端只计分和渲染——
+   内容改版不用动代码，也不把 8 段文案塞进这一屏的逻辑里。 */
+
+let quizData = null;
+let quizPicked = {};
+let quizTop = 0;
+
+function quizShow(on) {
+  const box = $("quiz");
+  if (!box) return;
+  box.hidden = !on;
+}
+
+function qLang(obj) {
+  return (obj && (obj[uiLang] || obj.zh)) || "";
+}
+
+async function openQuiz() {
+  quizShow(true);
+  $("quizSub").textContent = "";
+  $("quizBody").textContent = "…";
+  try {
+    if (!quizData) {
+      const r = await fetch("/quiz.json", { cache: "no-store" });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      quizData = await r.json();
+    }
+    quizIntro();
+  } catch (err) {
+    $("quizBody").textContent = t.srvErr || "…";
+    console.warn("[quiz]", err);
+  }
+}
+
+function quizIntro() {
+  const c = quizData.chrome;
+  $("quizTitle").textContent = qLang(c.title);
+  $("quizSub").textContent = "";
+  $("quizBody").innerHTML = "";
+  const p = document.createElement("p");
+  p.className = "quiz-intro";
+  p.textContent = qLang(c.intro);
+  $("quizBody").appendChild(p);
+  $("quizMain").hidden = false;
+  $("quizMain").textContent = qLang(c.start);
+  $("quizMain").onclick = quizStart;
+  $("quizAgain").hidden = true;
+}
+
+function quizStart() {
+  const c = quizData.chrome;
+  quizPicked = {};
+  $("quizSub").textContent = "";
+  $("quizBody").innerHTML = "";
+  quizData.questions.forEach((q, i) => {
+    const block = document.createElement("div");
+    block.className = "quiz-q";
+    const h = document.createElement("p");
+    h.className = "quiz-qt";
+    h.textContent = `${i + 1}. ${qLang(q.q)}`;
+    block.appendChild(h);
+    q.opts.forEach((opt, j) => {
+      const lab = document.createElement("label");
+      lab.className = "quiz-opt";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = `quiz-q${i}`;
+      input.value = String(j);
+      input.onchange = () => { quizPicked[i] = j; };
+      const span = document.createElement("span");
+      span.textContent = qLang(opt);
+      lab.append(input, span);
+      block.appendChild(lab);
+    });
+    $("quizBody").appendChild(block);
+  });
+  $("quizMain").textContent = qLang(c.submit);
+  $("quizMain").onclick = quizResult;
+  $("quizAgain").hidden = true;
+}
+
+function quizResult() {
+  const c = quizData.chrome;
+  if (Object.keys(quizPicked).length < quizData.questions.length) {
+    $("quizSub").textContent = qLang(c.need);
+    return;
+  }
+  const counts = quizData.types.map(() => 0);
+  Object.values(quizPicked).forEach((j) => { counts[j] += 1; });
+  quizTop = counts.indexOf(Math.max(...counts));
+  $("quizSub").textContent = "";
+  $("quizBody").innerHTML = "";
+
+  const res = document.createElement("div");
+  res.className = "quiz-result";
+  const title = document.createElement("p");
+  title.className = "quiz-rt";
+  title.textContent = `${qLang(c.result)}：${qLang(quizData.types[quizTop].name)}`;
+  res.appendChild(title);
+
+  const total = quizData.questions.length;
+  quizData.types.forEach((ty, i) => {
+    const row = document.createElement("div");
+    row.className = "quiz-bar" + (i === quizTop ? " is-top" : "");
+    const k = document.createElement("span");
+    k.className = "quiz-bar-k";
+    k.textContent = qLang(ty.name);
+    const track = document.createElement("span");
+    track.className = "quiz-bar-v";
+    const fill = document.createElement("i");
+    fill.style.width = `${Math.round((counts[i] / total) * 100)}%`;
+    track.appendChild(fill);
+    const n = document.createElement("span");
+    n.className = "quiz-bar-n";
+    n.textContent = String(counts[i]);
+    row.append(k, track, n);
+    res.appendChild(row);
+  });
+
+  const ah = document.createElement("p");
+  ah.className = "quiz-ah";
+  ah.textContent = qLang(c.advice);
+  res.appendChild(ah);
+  const ul = document.createElement("ul");
+  ul.className = "quiz-advice";
+  quizData.types[quizTop].advice.forEach((a) => {
+    const li = document.createElement("li");
+    li.textContent = qLang(a);
+    ul.appendChild(li);
+  });
+  res.appendChild(ul);
+  const dis = document.createElement("p");
+  dis.className = "quiz-dis";
+  dis.textContent = qLang(c.disclaimer);
+  res.appendChild(dis);
+
+  $("quizBody").appendChild(res);
+  $("quizMain").textContent = qLang(c.ask);
+  $("quizMain").onclick = quizAsk;
+  $("quizAgain").hidden = false;
+  $("quizAgain").textContent = qLang(c.again);
+  $("quizAgain").onclick = quizStart;
+}
+
+function quizAsk() {
+  const ty = quizData.types[quizTop];
+  const text = qLang(ty.ask);
+  quizShow(false);
+  if (view !== "med") switchView("med");
+  $("q").value = text;
+  autosize();
+  syncSend();
+  focusInput();
+}
+
+if ($("btnQuiz")) {
+  $("btnQuiz").onclick = openQuiz;
+  $("quizClose").onclick = () => quizShow(false);
+  $("quiz").addEventListener("click", (ev) => {
+    if (ev.target.dataset && ev.target.dataset.quizClose !== undefined) {
+      quizShow(false);
+    }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !$("quiz").hidden) quizShow(false);
   });
 }
 
