@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-ROLES: tuple[str, ...] = ("translate", "generate")
+ROLES: tuple[str, ...] = ("translate", "generate", "localize")
 
 # 角色值的完整形态是「后端::模型」。只写后端名也合法（用后端自己的 model），
 # 所以这个分隔符必须足够不可能出现在后端名或模型名里——`/` 在 HuggingFace 的

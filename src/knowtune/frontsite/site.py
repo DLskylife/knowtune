@@ -19,6 +19,7 @@ import os
 import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Iterator
@@ -118,6 +119,19 @@ class SiteAsk(BaseModel):
     # 翻译坏了，其实是我们把"用哪种语言回答"交给了模型对提问的语种猜测。
     ui_lang: str = ""
     # 左侧板块：med = 维医问答，classic = 古籍问答。留空 = 整库检索。
+    corpus: str = ""
+
+
+class LocalizeItem(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    text: str = Field(min_length=1, max_length=8000)
+    to: str = Field(pattern="^(zh|ug|en)$")
+    src: str = ""
+
+
+class LocalizeReq(BaseModel):
+    items: list[LocalizeItem] = Field(min_length=1, max_length=40)
+    # 板块只影响"用哪个后端翻译"（med/classic 可以各自钉角色），不传就用站点级。
     corpus: str = ""
 
 
@@ -227,6 +241,122 @@ def _split_for_translate(text: str, limit: int = 300) -> list[str]:
         if buf.strip():
             out.append(buf)
     return [p for p in out if p.strip()]
+
+
+_LANG_NAME = {"zh": "中文", "ug": "维吾尔语", "en": "英语"}
+
+
+def _missing_marks(src: str, out: str) -> list[str]:
+    """译文里漏掉了哪些 [n]。漏编号就是漏了"这句话出自哪一块"。"""
+    want = re.findall(r"\[\d+\]", src or "")
+    if not want:
+        return []
+    got = set(re.findall(r"\[\d+\]", out or ""))
+    return [m for m in want if m not in got]
+
+
+def _append_marks(text: str, marks: list[str]) -> str:
+    """把重试后仍丢掉的编号补在段尾。
+
+    位置不完美，但比整段退回中文或断掉引用牌好：前端按 [n] 生成可点的角标，
+    少了这个编号，这句话就没有出处可查。
+    """
+    if not marks:
+        return text
+    return text.rstrip() + "".join(marks)
+
+
+def _translate_chunk(part: str, src_name: str, dst_name: str, dst: str,
+                     provider: str, llm: Any) -> tuple[str, str | None]:
+    """翻一小段。两次尝试：第一次常规约束，第二次换成更硬的约束。"""
+    # 维语比中文长得多（实测 612 字中文 → 3103 字维语，约 5 倍），而且阿拉伯字母
+    # 在 tokenizer 里更费 token；按 12 倍留量，否则小段也会截在半句话上。
+    budget = min(8192, max(2048, len(part) * 12))
+    sys_text = (
+        f"你是翻译器。把{src_name}翻译成{dst_name}。要求：只输出译文；"
+        "保留 [1]、[2] 这类来源编号原样不动；"
+        "不要复述，不要解释，不要加引号。"
+    )
+    last_err: str | None = None
+    for _attempt in range(2):
+        msgs = [{"role": "system", "content": sys_text},
+                {"role": "user", "content": part}]
+        try:
+            out = (llm.complete(
+                msgs, provider=provider, temperature=0.2,
+                max_tokens=budget, reasoning="none",
+            ).text or "").strip()
+        except Exception as exc:  # noqa: BLE001 - 翻译失败不能拖垮整次语言切换
+            out, last_err = "", f"{type(exc).__name__}: {exc}"
+            continue
+        # 译文里必须真的出现目标语言的字符。模型偶尔会把原文抄回来，那种
+        # "译文"贴上去比不翻更误导。
+        if out and lang_mod.detect(out) == dst:
+            missing = _missing_marks(part, out)
+            if not missing:
+                return out, None
+            # 编号缺了就地补，不再重试：重试一次要再等 7-8 秒，而补编号只是
+            # 位置略偏，引用牌照样能点开。时间要花在"翻出来"上，不是"排版完美"。
+            return _append_marks(out, missing), None
+        last_err = "译文语言不符" if out else "翻译返回空内容"
+        sys_text = (
+            f"把下面这段{src_name}翻译成{dst_name}，只输出{dst_name}译文；"
+            f"保留 [1] 这类编号；不要重复原文，不要解释。"
+        )
+    return "", last_err
+
+
+def _translate_passage(text: str, src: str, dst: str,
+                       provider: str, llm: Any) -> tuple[str, str | None]:
+    """把一段已有问答文本译成目标语言：按段翻译，段败留原文。
+
+    这和 `lang.translate_query` 是两条路：那条只取第一行、做回声清理，服务的是
+    「短问句 → 检索词」；答案带换行、带 [1] 引用编号，必须按原文结构翻。
+
+    分段而不是整段一次翻：整段 700+ 字一次请求实测会撞 60 秒读超时（745 字
+    zh→ug 直接 ReadTimeout）。切到 120 字、4 路并发，每段单独计时，坏一段
+    不连累全篇。
+
+    整段全失败返回 `("", 原因)`，由调用方保留原文并打语言标记；把原文当译文
+    塞回去会让"翻译没生效"和"这段本来就是中文"长得一模一样。
+    """
+    text = (text or "").strip()
+    if not text:
+        return "", None
+    src = src or lang_mod.detect(text)
+    if src == dst:
+        return text, None
+    src_name = _LANG_NAME.get(src, src)
+    dst_name = _LANG_NAME.get(dst, dst)
+    parts = _split_for_translate(text, limit=120) or [text]
+    # 段与段互不依赖，但串行翻一段 120 字要十几秒，长答案会等到分钟级。
+    # 并发 4 路：再高容易撞云端限流，结果顺序由 map 保证。
+    if len(parts) == 1:
+        results = [_translate_chunk(parts[0], src_name, dst_name, dst, provider, llm)]
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(parts))) as pool:
+            results = list(pool.map(
+                lambda p: _translate_chunk(p, src_name, dst_name, dst, provider, llm),
+                parts,
+            ))
+    outs: list[str] = []
+    last_err: str | None = None
+    failed = 0
+    for part, (piece, err) in zip(parts, results):
+        if piece:
+            outs.append(piece)
+        else:
+            outs.append(part)      # 这一段没翻成：先显示原文，整篇仍按部分失败记
+            last_err = err
+            failed += 1
+    if failed and failed == len(parts):
+        return "", last_err
+    out = "\n".join(outs).strip()
+    if not out:
+        return "", last_err or "翻译返回空内容"
+    # 部分成功仍旧可用：全部丢弃会让用户看到"切了语言但这段没变"，而实际上
+    # 大部分已经翻了。前端只要求 text 非空。
+    return out, (last_err if failed else None)
 
 
 def provider_for(role: str, *, spec: Any, kb_cfg: Any, cfg: Any,
@@ -435,7 +565,10 @@ def build_site(spec, state: Any) -> FastAPI:
 
     @app.get("/")
     def index() -> FileResponse:
-        return FileResponse(_static("index.html"))
+        # 页面骨架不许缓存：它里面写着 app.js?v=<构建号>，缓存住就等于把旧
+        # 前端钉死在浏览器里，后端升级后用户怎么刷新都拿不到新逻辑。
+        return FileResponse(_static("index.html"),
+                            headers={"Cache-Control": "no-store"})
 
     @app.get("/app.js")
     def js() -> FileResponse:
@@ -1007,6 +1140,31 @@ def build_site(spec, state: Any) -> FastAPI:
             headers={"Cache-Control": "no-cache", "X-Trace-Id": trace_id,
                      "X-Accel-Buffering": "no"},
         )
+
+    @app.post("/api/localize")
+    def localize(req: LocalizeReq) -> dict:
+        """按需补齐"另一种语言"的版本，供界面切换语言时使用。
+
+        两段式只天然产出「维语答案 + 中文草稿」这一种组合：中文提问走单段式，
+        库里只有中文，切到维语没有东西可显示；提问本身更是两个方向都没存。
+        这里接受一批待译文本，返回各自译文，前端写回本地会话缓存后重画。
+        """
+        s = _cur()
+        conn = state.db.conn()
+        scope = str(req.corpus or "").strip().lower()
+        if scope not in ("med", "classic") or not s.section(scope)["enabled"]:
+            scope = ""
+        kb_id = _scope_kb(conn, s, scope)
+        kb_cfg = state.effective_cfg(kb_id)
+        section_roles = s.section(scope)["roles"] if scope in ("med", "classic") else {}
+        # 补译走独立的 localize 角色（没配就退回 translate）：这条路径只影响
+        # 切换语言时的补充视图，允许配一个更快的模型。
+        provider = _provider("localize", kb_cfg, s, section_roles)
+        out: list[dict] = []
+        for it in req.items:
+            text, err = _translate_passage(it.text, it.src, it.to, provider, state.llm)
+            out.append({"key": it.key, "text": text, "error": err})
+        return {"items": out}
 
     @app.post("/api/feedback")
     def feedback(req: SiteFeedback) -> dict:

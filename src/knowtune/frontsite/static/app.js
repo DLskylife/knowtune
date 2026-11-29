@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.37";
+window.SITE_BUILD = "1.7.42";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -528,7 +528,11 @@ function renderChat() {
     const u = document.createElement("div");
     u.className = "msg user";
     u.dir = "auto";
-    u.textContent = m.q;
+    // 提问也存两套：ql 是原文语言，qa 是另一种语言版本（切换时按需补）。
+    u.dataset.main = m.q || "";
+    u.dataset.lang = m.ql || "";
+    u.dataset.alt = m.qa || "";
+    u.textContent = questionIn(m, uiLang) || m.q;
     box.appendChild(u);
     box.appendChild(botCard(m));
     history.push({ role: "user", content: m.q },
@@ -1018,15 +1022,18 @@ function sourcesBar(citations) {
 }
 
 /* 每条回答存两份文本，渲染时按当前语言挑一份：
-     bot.dataset.main  —— 模型原样输出（维吾尔语）
-     bot.dataset.draft —— 中文原稿（只有两段式回答才有）
-   以前是"切换时把当前 innerHTML 快照一份，再塞原稿"，只要流还没结束，
-   后续 delta 就会把原稿冲掉——用户点了按钮却看到内容还在滚维语，等于没切。 */
+     bot.dataset.main  —— 模型原样输出（当次作答语言）
+     bot.dataset.alt   —— 另一种语言的版本（两段式的中文草稿，或切换时补译）
+   dataset.alang 记住 main 是哪一种语言，渲染只看「界面语言 vs alang」。 */
 function paintAnswer(bot, el) {
-  const draft = bot.dataset.draft || "";
-  const useAlt = altMode && draft;
+  // 主文和"另一种语言"各存一份，按当前界面语言挑。以前这里默认另一份就是
+  // 中文草稿，于是「中文答 → 切维语」没有东西可显示；现在那份可以是切换时
+  // 按需补上的译文（dataset.alt），两个方向走同一条规则。
+  const alt = bot.dataset.alt || "";
+  const alang = bot.dataset.alang || "";
+  const useAlt = !!(alt && alang && alang !== uiLang);
   el.classList.toggle("alt", !!useAlt);
-  el.innerHTML = renderRich(useAlt ? draft : (bot.dataset.main || ""));
+  el.innerHTML = renderRich(useAlt ? alt : (bot.dataset.main || ""));
   bindCites(el);
   // 证据徽标也是文案，跟着一起换
   const badge = bot.querySelector(".ev-badge");
@@ -1046,6 +1053,11 @@ function registerDraft(bot, el) {
 function decorateBot(bot, el, rec) {
   bot._rec = rec;                       // 切语言时按它把徽标/来源/耗时重新上字
   bot.dataset.main = rec.a || "";
+  // 老记录（本次改动之前存的）没有 al 字段，但有中文草稿就说明原文是维语。
+  if (!rec.al && rec.d) rec.al = "ug";
+  // 这条答案的"另一种语言"版本：维语答案有中文草稿，中文答案要等切换时补译。
+  bot.dataset.alang = rec.al || "";
+  bot.dataset.alt = answerIn(rec, (rec.al || "") === "zh" ? "ug" : "zh") || rec.d || "";
   // 头像改造后 bot 是 [avatar, bot-main] 两列，徽标/来源/脚注都归入 bot-main，
   // 不再直接挂在 bot 上——否则它们会被 flex 排到头像旁边。
   const host = el.parentElement || bot;
@@ -1092,9 +1104,9 @@ function decorateBot(bot, el, rec) {
   const foot = document.createElement("div");
   foot.className = "foot";
   const secs = (rec.ms || 0) / 1000;
-  // 语言标记只在"不是当前界面语言"时出现：同一语言时它是噪音，
-  // 不同语言时它是唯一能让用户明白"为什么这段我看不懂"的线索。
-  const stamp = (rec.al && rec.al !== uiLang)
+  // 语言标记：只有"当前语言下确实拿不到译文"时才挂。切换后已经补译过来的
+  // 答案不该继续挂着"这是另一种语言"——那会让人以为翻译没生效。
+  const stamp = (rec.al && rec.al !== uiLang && !answerIn(rec, uiLang))
     ? `<span class="alang">${esc(t.stamp(rec.al))}</span>` : "";
   // 反馈键只在有 message_id 时出现：没落库的答案（会话没建成）点了也无处
   // 可记，给一个按不动的按钮比不给更糟。已经标过的那条保持置灰 + 显示"已记录"，
@@ -1218,10 +1230,11 @@ function relabelBot(bot) {
 
   // 语言标记：切换界面语言后，旧答案不会跟着变（那是历史内容，不该被改写），
   // 所以要在底下重新标明"它是什么语言"，并且随当前界面语言换措辞。
+  // 已经补译出当前语言版本的，标记撤掉。
   const foot = bot.querySelector(".foot");
   if (foot && rec) {
     let tag = foot.querySelector(".alang");
-    const need = rec.al && rec.al !== uiLang;
+    const need = rec.al && rec.al !== uiLang && !answerIn(rec, uiLang);
     if (need) {
       if (!tag) {
         tag = document.createElement("span");
@@ -1254,6 +1267,46 @@ function copy() {
 
 function dirOf(l) {
   return l === "ug" ? "rtl" : "ltr";
+}
+
+/* 一段文字像不像目标语言。用来判"译文到底补上没有"。
+
+   不看字段看字符：旧缓存里可能存着"翻了一半"的文本——字段上有值，内容却是
+   一半中文一半维语；只按字段判断，它就永远不会再翻。残留中文超过 3% 视为
+   没翻成（正常译文里偶尔出现中文药名，比例远低于这个线）。 */
+function langOk(text, lang) {
+  if (!text) return false;
+  const n = text.length;
+  const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+  const ar = (text.match(/[\u0600-\u06ff]/g) || []).length;
+  if (lang === "ug") return ar >= 2 && cjk <= n * 0.03;
+  if (lang === "zh") return cjk >= 2 && ar <= n * 0.03;
+  return true;
+}
+
+/* 一条记录里的两套语言版本怎么取。
+   字段：q 提问原文 / ql 提问语言 / qa 提问的另一种语言版本
+        a 答案原文 / al 答案语言 / d 中文草稿（两段式才有）/ aa 按需补的另一种版本
+   取不到（或取到的其实是另一种文字）就返回空串，由调用方触发补译。 */
+function answerIn(rec, lang) {
+  if (!rec) return "";
+  const al = rec.al || "";
+  let t;
+  if (al === lang) t = rec.a || "";
+  else if (lang === "zh") t = rec.d || rec.aa || "";
+  else t = rec.aa || "";
+  return langOk(t, lang) ? t : "";
+}
+
+function questionIn(rec, lang) {
+  if (!rec) return "";
+  const ql = rec.ql || "";
+  // ql 有值且不是目标语言：直接用补译。
+  if (ql && ql !== lang) return langOk(rec.qa || "", lang) ? rec.qa : "";
+  // ql 缺失（本次改动之前存的旧记录）不能只看原文：原文可能是中文而界面
+  // 已切到维语。按文字判断，原文对不上就用补译——否则补译结果永远显示不出来。
+  if (langOk(rec.q || "", lang)) return rec.q;
+  return langOk(rec.qa || "", lang) ? rec.qa : "";
 }
 
 function placeholderFor(l) {
@@ -1802,13 +1855,30 @@ function setLangMode(on) {
   try { localStorage.setItem(LANG_KEY, uiLang); } catch (e) { /* 隐私模式忽略 */ }
   t = T[uiLang] || T[info.lang];
   applyChrome();          // 内含 renderLangSwitch：高亮跟着走
-  // 按 DOM 重画所有回答（含侧栏里点开的历史）。渲染只看 altMode，
-  // 所以流式没结束时后续 delta 也不会把已切过来的原稿冲掉。
-  document.querySelectorAll("#msgs .msg.bot").forEach((bot) => {
-    const el = bot.querySelector(".answer");
-    if (el && !el.classList.contains("err")) paintAnswer(bot, el);
-    relabelBot(bot);
-  });
+  if (!busy) {
+    // 空闲时直接按会话记录重建：提问和回答都从 rec 里按当前语言取文本。
+    // 只改 DOM 上已有的 dataset 不够——预生成补上的译文写在 rec 里，气泡上
+    // 那份还是旧的；而 localizeChat 又因为"记录里已有译文"直接返回，于是
+    // 提问会一直停在原文（这是"答案换了、提问没换"的根因）。
+    renderChat();
+  } else {
+    // 流式期间不能重建（会把正在出字的节点清掉），只重画现有节点。
+    // 渲染只比较「界面语言」与这条答案自己的语言，后续 delta 也不会把已切
+    // 过来的版本冲掉。
+    document.querySelectorAll("#msgs .msg.bot").forEach((bot) => {
+      const el = bot.querySelector(".answer");
+      if (el && !el.classList.contains("err")) paintAnswer(bot, el);
+      relabelBot(bot);
+    });
+    // 用户气泡也要跟着换：提问同样存了两套文本。
+    document.querySelectorAll("#msgs .msg.user").forEach((u) => {
+      const lang = u.dataset.lang || "";
+      const alt = u.dataset.alt || "";
+      u.textContent = (alt && lang && lang !== uiLang)
+        ? alt : (u.dataset.main || u.textContent);
+      u.dir = "auto";
+    });
+  }
   renderSessions();
   // 预问诊气泡也按新语言重挑一份文本重画。**不重开会话、不清空、不重发请求**
   // ——和上面那个答案区的循环是同一件事。以前这里是"换语言就 pv.gen++ 重开
@@ -1816,7 +1886,115 @@ function setLangMode(on) {
   document.querySelectorAll("#pvMsgs .msg").forEach(pvRepaint);
   // 切到维语时，缺维语版本的气泡交给后端翻译补齐（异步，不挡输入）。
   if (view === "pv") pvLocalize();
+  else localizeChat();
   scrollToBottom(true);
+}
+
+/* 切换语言时把当前对话里缺的那一版补上。
+
+   两段式回答自带中文草稿，所以「维语答 → 中文」不需要翻译；反方向的
+   「中文答 → 维语」和提问本身都必须现翻。翻完写回记录并重画，之后在同一台
+   机器上再来回切就不再请求——译文跟着会话存在 localStorage 里。 */
+let localizing = false;
+
+async function localizeChat() {
+  if (localizing || busy || view === "pv") return;
+  const chat = currentChat();
+  if (!chat || !chat.msgs.length) return;
+  const items = [];
+  chat.msgs.forEach((m, i) => {
+    if (!questionIn(m, uiLang)) {
+      items.push({ key: "q" + i, text: m.q, to: uiLang, src: m.ql || "" });
+    }
+    if (!answerIn(m, uiLang) && (m.a || "").trim()) {
+      items.push({ key: "a" + i, text: m.a, to: uiLang, src: m.al || "" });
+    }
+  });
+  if (!items.length) return;
+  localizing = true;
+  $("status").hidden = false;
+  // 目标语言是维语时才说"译为维吾尔语"；反方向没有对应文案，退回中性的"思考中"。
+  $("status").textContent = uiLang === "ug" ? (t.translating || t.thinking) : t.thinking;
+  try {
+    const r = await fetch("/api/localize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items, corpus: view }),
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    const targets = {};
+    items.forEach((x) => { targets[x.key] = x.to; });
+    (d.items || []).forEach((it) => {
+      // 部分失败也收：后端按段翻，坏一段只留那一段原文，整段丢掉会让用户
+      // 看到"切了语言但这一条没变"，而其实大部分已经翻了。
+      if (!it || !it.text) return;
+      // 但明显还是原文/半截中文的，不写进缓存：写进去就等于"这条翻过了"，
+      // 下次切换不会再翻，用户永远只能看到半截。
+      if (!langOk(it.text, targets[it.key] || uiLang)) return;
+      const i = parseInt(String(it.key).slice(1), 10);
+      const m = chat.msgs[i];
+      if (!m) return;
+      if (String(it.key)[0] === "q") m.qa = it.text;
+      else m.aa = it.text;
+    });
+    saveChats();
+    if (chat === currentChat()) renderChat();
+  } catch (err) {
+    // 翻不出来就维持原文 + 语言标记：中文界面上挂一句「以维语作答」比整段
+    // 消失好，也不该用弹窗打断阅读。
+    console.warn("[localize]", err);
+  } finally {
+    localizing = false;
+    $("status").hidden = true;
+    syncSend();
+  }
+}
+
+/* 预生成：答案一落地就把"另一种语言"的版本翻好存进会话缓存。
+
+   两段式（维语答）本来就带中文草稿，所以这里通常只需补中文提问的维语版或
+   中文答案的维语版。后台静默跑，不挡输入、不占状态栏；翻失败就算了，切换
+   时 localizeChat 还会再试一次。 */
+async function prefetchAlt(rec) {
+  if (!rec || !rec.a || view === "pv") return;
+  const ql = rec.ql || "";
+  const al = rec.al || "";
+  const qTo = ql === "ug" ? "zh" : (ql === "zh" ? "ug" : "");
+  const aTo = al === "ug" ? "zh" : (al === "zh" ? "ug" : "");
+  const items = [];
+  if (qTo && !questionIn(rec, qTo) && (rec.q || "").trim()) {
+    items.push({ key: "q", text: rec.q, to: qTo, src: ql });
+  }
+  if (aTo && !answerIn(rec, aTo)) {
+    items.push({ key: "a", text: rec.a, to: aTo, src: al });
+  }
+  if (!items.length) return;
+  try {
+    const r = await fetch("/api/localize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items, corpus: view }),
+    });
+    if (!r.ok) return;
+    const d = await r.json();
+    let got = false;
+    (d.items || []).forEach((it) => {
+      if (!it || !it.text) return;
+      const to = it.key === "q" ? qTo : aTo;
+      if (!langOk(it.text, to)) return;
+      if (it.key === "q") rec.qa = it.text;
+      else rec.aa = it.text;
+      got = true;
+    });
+    if (!got) return;
+    saveChats();
+    // 用户如果在预生成期间已经切过去了，直接把界面换成新译文。
+    const chat = currentChat();
+    if (chat && chat.msgs.includes(rec) && rec.al && rec.al !== uiLang) renderChat();
+  } catch (_) {
+    // 预生成失败不影响主流程：切换时 localizeChat 会再翻一次。
+  }
 }
 
 /* ------------------------------------------------------------ 滚动 */
@@ -1962,6 +2140,9 @@ async function send() {
   renderSessions();
 
   const user = bubble("user");
+  user.dataset.main = q;
+  user.dataset.lang = "";   // 由 query 事件回填（后端的语种判定比前端猜得准）
+  user.dataset.alt = "";
   user.textContent = q;
   const { bot, main } = botRow();
   // 注意：bot 行不能带 dir=auto——徽标是维语文本时整行会被解析成 RTL，
@@ -2026,6 +2207,9 @@ async function send() {
     ctrl = null;
     $("status").hidden = true;
     syncSend();
+    // 流式期间切过语言的话，答案落地后要把缺的那一版补上：切换那一刻这条记录
+    // 还没进 chat.msgs，localizeChat 当时看不到它。
+    if (altMode) localizeChat();
     const st = bot.querySelector(".answer.streaming");
     if (st) st.classList.remove("streaming");
     if (activeAnswer === answerEl) activeAnswer = null;
@@ -2051,6 +2235,14 @@ async function send() {
           + ` <bdi dir="ltr" class="q-zh">${esc(qd.used || "")}</bdi>`;
         showStatus(t.translated);
         bot.dataset.q = qd.used;
+        // 提问的另一种语言版本：维语提问时 used 是中文检索词，正好拿来在中文
+        // 界面下显示这句；中文提问时 translated=false，没有维语版，交给切换
+        // 语言时的按需翻译（/api/localize）。
+        bot.dataset.qlang = qd.src || "";
+        if (qd.translated) {
+          user.dataset.lang = qd.src || "";
+          user.dataset.alt = qd.used || "";
+        }
       } else if (qd.src && qd.dst && qd.src !== qd.dst) {
         // 该翻却没翻：模型报错、译文被判废、或两次都被判废。以前这里什么
         // 都不写，用户只看到"答案答非所问"，完全不知道检索用的是维语原文。
@@ -2067,6 +2259,8 @@ async function send() {
       // 不让用户盯着一段维吾尔语干等十几秒。
       if (st.stage === "translating" && st.draft) {
         bot.dataset.draft = st.draft;
+        // 两段式时这一份就是答案的"另一种语言"版本（中文草稿）。
+        bot.dataset.alt = st.draft;
         registerDraft(bot, answerEl);
       }
       return;
@@ -2111,6 +2305,9 @@ async function send() {
         q,
         a: acc,
         d: d.draft || bot.dataset.draft || "",
+        // 提问原文语种 + 它的另一种语言版本。中文提问没有 qa，等切换时补译。
+        ql: user.dataset.lang || bot.dataset.qlang || "",
+        qa: user.dataset.alt || "",
         ev: d.evidence || "",
         cit: d.citations || finalCit,
         ms: Date.now() - started,
@@ -2133,6 +2330,9 @@ async function send() {
         renderSessions();
         history.push({ role: "user", content: q },
                      { role: "assistant", content: acc });
+        // 答案落地就预生成另一种语言的版本：用户点切换时直接换文本，
+        // 不用当场等几十秒。后台静默，不占状态栏。
+        prefetchAlt(rec);
       }
       scrollToBottom();
     }

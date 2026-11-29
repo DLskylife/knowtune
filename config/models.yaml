@@ -59,3 +59,7 @@ providers:
     models:
     - id: deepseek-flash
       alias: ''
+  bailian:
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    model: qwen-plus
+    kind: openai
