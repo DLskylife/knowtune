@@ -609,6 +609,80 @@ def build_site(spec, state: Any) -> FastAPI:
             **main_copy,
         }
 
+    @app.get("/api/cite/{chunk_id}")
+    def cite(chunk_id: int) -> dict:
+        """引用溯源：按片段 id 取原文，并给出同文档内的上一段 / 下一段。
+
+        只放行站点绑定库（维医 + 古籍）里的片段——这是公开站点，不能拿它当
+        任意库的读取口。
+        """
+        s = _cur()
+        conn = state.db.conn()
+        allowed = {int(x) for x in _info_kb_ids(conn, s)}
+        row = conn.execute(
+            "SELECT c.id, c.doc_id, c.seq, c.text, c.heading_path, c.page_no,"
+            " d.title, d.kb_id, d.active_gen"
+            " FROM chunk c JOIN document d ON d.id=c.doc_id"
+            " WHERE c.id=? AND c.generation=d.active_gen",
+            (chunk_id,),
+        ).fetchone()
+        if row is None or int(row["kb_id"]) not in allowed:
+            raise HTTPException(404, "片段不存在或不属于本站点")
+        gen = int(row["active_gen"] or 0)
+        prev = conn.execute(
+            "SELECT id FROM chunk WHERE doc_id=? AND generation=? AND seq<?"
+            " ORDER BY seq DESC LIMIT 1",
+            (row["doc_id"], gen, row["seq"]),
+        ).fetchone()
+        nxt = conn.execute(
+            "SELECT id FROM chunk WHERE doc_id=? AND generation=? AND seq>?"
+            " ORDER BY seq ASC LIMIT 1",
+            (row["doc_id"], gen, row["seq"]),
+        ).fetchone()
+        return {
+            "id": int(row["id"]),
+            "doc_id": int(row["doc_id"]),
+            "seq": int(row["seq"]),
+            "text": row["text"],
+            "heading_path": row["heading_path"] or "",
+            "page_no": row["page_no"],
+            "title": row["title"],
+            "prev": int(prev["id"]) if prev else None,
+            "next": int(nxt["id"]) if nxt else None,
+        }
+
+    @app.get("/api/classic/docs")
+    def classic_docs() -> list[dict]:
+        """古籍书目：卷名 + 片段数 + 首段 id，前端阅读器按这个列目录。"""
+        s = _cur()
+        conn = state.db.conn()
+        cid = _classic_kb_id(conn, s)
+        if not cid:
+            return []
+        rows = conn.execute(
+            "SELECT d.id, d.title,"
+            " (SELECT COUNT(*) FROM chunk c WHERE c.doc_id=d.id"
+            "  AND c.generation=d.active_gen) AS chunks,"
+            " (SELECT c.id FROM chunk c WHERE c.doc_id=d.id"
+            "  AND c.generation=d.active_gen ORDER BY c.seq LIMIT 1) AS first_chunk"
+            " FROM document d WHERE d.kb_id=? AND d.status='ready'"
+            # 阅读器先给《回回药方》目录，再其余卷，最后才是背景参考：
+            # 按标题排序会把「参考·…」排到最前面，打开先看到维基条目。
+            " ORDER BY CASE WHEN d.title LIKE '回回藥方目錄%' THEN 0"
+            "               WHEN d.title LIKE '回回藥方%' THEN 1 ELSE 2 END,"
+            "          d.title",
+            (cid,),
+        ).fetchall()
+        return [
+            {
+                "id": int(r["id"]),
+                "title": r["title"],
+                "chunks": int(r["chunks"]),
+                "first_chunk": int(r["first_chunk"]) if r["first_chunk"] is not None else None,
+            }
+            for r in rows
+        ]
+
     @app.post("/api/ask")
     def ask(req: SiteAsk) -> StreamingResponse:
         trace_id = str(uuid.uuid4())

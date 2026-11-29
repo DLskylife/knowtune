@@ -963,3 +963,50 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
   .kb-key-extra { width: 58px; }
   .kb-tip { font-size: 11px; }
 }
+
+
+/* ---------- 原文阅读器（引用溯源 / 古籍浏览） ---------- */
+.reader { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; }
+.reader[hidden] { display: none; }
+.reader-mask { position: absolute; inset: 0; background: rgba(20, 24, 22, .38); }
+.reader-panel { position: relative; width: min(760px, calc(100vw - 28px));
+  max-height: min(80vh, 740px); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 16px; box-shadow: 0 24px 64px rgba(20, 30, 25, .2);
+  display: flex; flex-direction: column; overflow: hidden; }
+.reader-head { display: flex; align-items: flex-start; gap: 12px;
+  padding: 15px 18px 12px; border-bottom: 1px solid var(--line-soft); }
+.reader-heading { flex: 1; min-width: 0; }
+.reader-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+.reader-sub { margin: 3px 0 0; font-size: 12px; color: var(--ink-3); }
+.reader-tools { display: flex; align-items: center; gap: 8px; flex: none; }
+.reader-select { max-width: 190px; height: 30px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface-2); color: var(--ink-2);
+  font-size: 12px; padding: 0 8px; }
+.reader-btn { height: 30px; padding: 0 11px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface); color: var(--ink-2);
+  font-size: 12px; cursor: pointer; white-space: nowrap; }
+.reader-btn:hover { border-color: var(--acc-line); color: var(--acc-2); }
+.reader-btn:disabled { opacity: .4; cursor: default; }
+.reader-x { width: 30px; height: 30px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ink-3); font-size: 20px; line-height: 1;
+  cursor: pointer; }
+.reader-x:hover { background: var(--surface-2); color: var(--ink); }
+.reader-body { flex: 1; padding: 18px 20px; overflow: auto; white-space: pre-wrap;
+  line-height: 1.9; font-size: 14.5px; color: var(--ink); }
+.reader-body[dir=rtl] { line-height: 2; }
+.reader-foot { display: flex; align-items: center; justify-content: center;
+  gap: 14px; padding: 10px 16px 14px; border-top: 1px solid var(--line-soft); }
+.reader-pos { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.side-browse { display: block; width: calc(100% - 24px); margin: 2px 12px 8px;
+  height: 32px; border: 1px dashed var(--acc-line); border-radius: 9px;
+  background: var(--acc-soft); color: var(--acc-2); font-size: 12.5px;
+  cursor: pointer; }
+.side-browse:hover { border-style: solid; }
+.side-browse[hidden] { display: none; }
+.src-item { cursor: pointer; }
+.src-item:hover .src-head { color: var(--acc-2); }
+@media (max-width: 640px) {
+  .reader-panel { max-height: 88vh; }
+  .reader-head { flex-wrap: wrap; }
+  .reader-select { max-width: 140px; }
+}

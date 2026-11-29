@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.60";
+window.SITE_BUILD = "1.7.61";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -75,6 +75,16 @@ const T = {
     // 古籍库的名字只有中文一份，维语界面直接挂四个汉字很扎眼——
     // 库名本身没带语言信息时，用界面语言的叫法顶上。
     classicName: "قەدىمكى كىتابلار ئامبىرى",
+    // 原文阅读器：引用溯源与古籍浏览共用
+    readerOpen: "ئەسلى تېكىست",
+    readerBrowse: "قەدىمكى كىتابلارنى كۆرۈڭ",
+    readerPrev: "ئالدىنقى ئابزاس",
+    readerNext: "كېيىنكى ئابزاس",
+    readerTr: "تەرجىمە",
+    readerOrig: "ئەسلى تېكىست",
+    readerLoading: "يۈكلەش…",
+    readerDocs: "بىبلىئوگرافىيە",
+    readerPage: (n) => `${n}-بەت`,
     netErr: "تور ئۇلىنىشى ئۈزۈلدى، قايتا سىناڭ.",
     srvErr: "مۇلازىمەت ۋاقىتلىق ئىشلىمەيۋاتىدۇ.",
     modelErr: "جاۋاب مۇلازىمىتى تېخى ئۇلانمىدى، سەل تۇرۇپ قايتا سىناڭ.",
@@ -167,6 +177,16 @@ const T = {
     pvTag: "不检索",
     pvMeta: "症状采集 · 不检索资料",
     classicName: "古籍知识库",
+    // 原文阅读器：引用溯源与古籍浏览共用
+    readerOpen: "原文",
+    readerBrowse: "浏览古籍",
+    readerPrev: "上一段",
+    readerNext: "下一段",
+    readerTr: "译文",
+    readerOrig: "原文",
+    readerLoading: "加载中…",
+    readerDocs: "书目",
+    readerPage: (n) => `第 ${n} 页`,
     netErr: "网络连接中断，请重试。",
     srvErr: "服务暂时不可用。",
     modelErr: "答案服务还没连上，稍后再试。",
@@ -237,6 +257,16 @@ const T = {
     kbInsert: "Insert",
     kbSpace: "space",
     classicName: "Classic texts",
+    // Original-text reader (citation trace + classic browsing)
+    readerOpen: "Original",
+    readerBrowse: "Browse classics",
+    readerPrev: "Previous",
+    readerNext: "Next",
+    readerTr: "Translation",
+    readerOrig: "Original",
+    readerLoading: "Loading…",
+    readerDocs: "Contents",
+    readerPage: (n) => `p.${n}`,
     netErr: "Connection lost. Please retry.",
     srvErr: "Service temporarily unavailable.",
     modelErr: "The answer service is not connected yet. Please retry shortly.",
@@ -781,6 +811,145 @@ $("q").addEventListener("keydown", (e) => {
 $("btnNewChat").onclick = () => (view === "pv" ? pvReset() : newSession());
 $("btnSend").onclick = () => (busy ? stop() : send());
 
+/* --------------------------------------------------------- 原文阅读器
+
+   两处入口共用一块面板：
+   1) 点引用条目 → 定位到被引用的那一段（引用里带 chunk_id，直接按 id 取）；
+   2) 古籍板块左侧「浏览古籍」→ 从书目第一段开始，可上下段翻。
+
+   为什么按段取而不是整篇：一篇古籍几百段，整篇塞进前端既慢又没法定位；
+   /api/cite 只回一段 + 前后邻段 id，翻页就是再取一次。 */
+
+let readerCur = null;           // 当前片段
+let readerDocs = null;          // 古籍书目（懒加载一次）
+const readerTrCache = new Map(); // 片段 id → 译文
+
+function readerShow(on) {
+  const box = $("reader");
+  if (!box) return;
+  box.hidden = !on;
+  document.body.classList.toggle("reader-open", on);
+}
+
+async function loadReaderDocs() {
+  if (readerDocs) return readerDocs;
+  try {
+    const r = await fetch("/api/classic/docs", { cache: "no-store" });
+    if (!r.ok) return null;
+    readerDocs = await r.json();
+  } catch (err) {
+    console.warn("[reader] docs", err);
+    return null;
+  }
+  const sel = $("readerDoc");
+  if (sel) {
+    sel.innerHTML = (readerDocs || [])
+      .map((d) => `<option value="${esc(d.id)}">${esc(d.title)}</option>`)
+      .join("");
+  }
+  return readerDocs;
+}
+
+async function openReader(chunkId) {
+  if (!chunkId) return;
+  readerShow(true);
+  $("readerBody").textContent = t.readerLoading || "…";
+  $("readerBody").dataset.tr = "0";
+  $("readerTitle").textContent = "";
+  $("readerSub").textContent = "";
+  $("readerPrev").disabled = true;
+  $("readerNext").disabled = true;
+  $("readerTr").hidden = uiLang !== "ug";
+  $("readerTr").textContent = t.readerTr;
+  try {
+    const r = await fetch(`/api/cite/${chunkId}`, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    readerCur = d;
+    $("readerTitle").textContent = d.title || "";
+    $("readerSub").textContent = [d.heading_path,
+      d.page_no ? t.readerPage(d.page_no) : ""].filter(Boolean).join(" · ");
+    $("readerBody").textContent = d.text || "";
+    $("readerBody").dir = uiLang === "ug" ? "rtl" : "auto";
+    $("readerPrev").textContent = t.readerPrev;
+    $("readerNext").textContent = t.readerNext;
+    $("readerPrev").disabled = !d.prev;
+    $("readerNext").disabled = !d.next;
+    $("readerPos").textContent = String(d.seq + 1);
+    if (view === "classic") {
+      const docs = await loadReaderDocs();
+      if (docs && docs.length) {
+        $("readerDoc").hidden = false;
+        $("readerDoc").value = String(d.doc_id);
+      }
+    } else {
+      $("readerDoc").hidden = true;
+    }
+  } catch (err) {
+    $("readerBody").textContent = t.netErr || "…";
+    console.warn("[reader]", err);
+  }
+}
+
+async function openClassicBrowser() {
+  const docs = await loadReaderDocs();
+  const first = (docs || []).find((d) => d.first_chunk);
+  if (first) openReader(first.first_chunk);
+}
+
+async function readerToggleTr() {
+  if (!readerCur) return;
+  const body = $("readerBody");
+  if (body.dataset.tr === "1") {
+    body.textContent = readerCur.text || "";
+    body.dataset.tr = "0";
+    $("readerTr").textContent = t.readerTr;
+    return;
+  }
+  let tr = readerTrCache.get(readerCur.id);
+  if (!tr) {
+    $("readerTr").disabled = true;
+    try {
+      const r = await fetch("/api/answer/localize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ texts: [readerCur.text] }),
+      });
+      const d = await r.json();
+      tr = (d.translations || [""])[0] || "";
+      if (tr) readerTrCache.set(readerCur.id, tr);
+    } catch (err) {
+      console.warn("[reader] translate", err);
+    } finally {
+      $("readerTr").disabled = false;
+    }
+  }
+  if (!tr) return;
+  body.textContent = tr;
+  body.dataset.tr = "1";
+  $("readerTr").textContent = t.readerOrig;
+}
+
+if ($("readerClose")) {
+  $("readerClose").onclick = () => readerShow(false);
+  $("reader").addEventListener("click", (ev) => {
+    if (ev.target.dataset && ev.target.dataset.readerClose !== undefined) {
+      readerShow(false);
+    }
+  });
+  $("readerPrev").onclick = () => readerCur && readerCur.prev && openReader(readerCur.prev);
+  $("readerNext").onclick = () => readerCur && readerCur.next && openReader(readerCur.next);
+  $("readerTr").onclick = readerToggleTr;
+  $("readerDoc").onchange = () => {
+    const d = (readerDocs || []).find((x) => String(x.id) === $("readerDoc").value);
+    if (d && d.first_chunk) openReader(d.first_chunk);
+  };
+  $("btnBrowse").onclick = () => openClassicBrowser();
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !$("reader").hidden) readerShow(false);
+  });
+}
+
 /* --------------------------------------------------------- 维语输入
 
    为什么要有这个：中文 Windows 上**没有**维吾尔语键盘（阿拉伯字母要另装
@@ -1263,7 +1432,8 @@ function sourcesBar(citations, rec) {
       trimHeading(title, citText(first, "heading_path"))]
       .filter(Boolean).join(" · ");
     const ns = g.ns.map((n) => `<span class="n">${esc(n)}</span>`).join("");
-    return `<li class="src-item" data-n="${esc(g.ns[0])}" data-ns="${esc(g.ns.join(","))}">
+    return `<li class="src-item" data-n="${esc(g.ns[0])}" data-ns="${esc(g.ns.join(","))}"
+        data-chunk="${esc(first.chunk_id)}" title="${esc(t.readerOpen)}">
         <div class="src-ns">${ns}</div>
         <div class="src-body">
           <div class="src-head" dir="auto">${esc(head)}</div>
@@ -1273,6 +1443,13 @@ function sourcesBar(citations, rec) {
   }).join("");
   det.innerHTML = `<summary>${esc(t.srcCount(groups.length))}<span class="caret"></span></summary>
     <ul>${items}</ul>`;
+  // 点任一条引用 → 打开原文阅读器，直接定位到那段并高亮。
+  det.addEventListener("click", (ev) => {
+    const li = ev.target.closest(".src-item");
+    if (!li || li.dataset.chunk === undefined) return;
+    ev.preventDefault();
+    openReader(Number(li.dataset.chunk));
+  });
   return det;
 }
 
@@ -1758,6 +1935,16 @@ function renderSideHead() {
   const docs = Number.isFinite(cur.docs) ? cur.docs : (info.docs || 0);
   const chunks = Number.isFinite(cur.chunks) ? cur.chunks : (info.chunks || 0);
   meta.textContent = t.stat(docs, chunks);
+  // 古籍板块多一个「浏览古籍」入口：只在这个板块、且库里确实有资料时出现。
+  const browse = $("btnBrowse");
+  if (browse) {
+    const on = view === "classic" && !!cur.available;
+    browse.hidden = !on;
+    if (on) {
+      browse.textContent = t.readerBrowse || "";
+      browse.title = t.readerBrowse || "";
+    }
+  }
 }
 
 function applyViewCopy() {
