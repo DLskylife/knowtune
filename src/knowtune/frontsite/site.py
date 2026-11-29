@@ -343,6 +343,9 @@ def build_site(spec, state: Any) -> FastAPI:
     # 但要留痕：静默吞掉的话，现象就是"入口点进去 404"，而日志里什么都没有。
     try:
         from ..previsit.app import create_app as _previsit_app
+
+        # 桥接层的 create_app() 内部走 build_engine：它会把 DPAPI 里的翻译密钥
+        # 交给预问诊那一层。不要在这里自己传引擎（那个签名是无参的）。
         app.mount("/previsit", _SectionGate(_previsit_app()))
     except Exception as exc:
         logbus.note(f"预问诊挂载失败，站点其余功能不受影响："

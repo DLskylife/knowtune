@@ -121,6 +121,10 @@ def build_translator(pv: dict[str, Any], main_llm: Any) -> Any:
         if key:
             from .llm import NiuTransLLM
             return NiuTransLLM(key)
+        # 没拿到 key：不要带着 `niutrans` 这个网关不认识的端点名去请求——
+        # 那会返回「端点 niutrans 不存在」，把"密钥没接进来"伪装成配置写错。
+        # 干净地退回网关默认后端，翻译继续可用（只是模型换回 DeepSeek）。
+        provider = ""
     base = getattr(main_llm, "base_url", "") or gateway_url(pv)
     if not base:
         return None

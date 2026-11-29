@@ -144,7 +144,12 @@ async def lifespan(app: FastAPI):
     # 孤儿密钥：端点已经删了，密钥还留在 secrets.json 里。旧版本的删除接口只
     # 清内存不清盘，于是重启又把它们读回来——"删掉的账号，密钥还在"。
     known = set(state.cfg.generation.providers)
-    orphans = [n for n in secrets_mod.names() if n not in known]
+    # 不是"模型端点"、但同样要持久保存的密钥：小牛翻译走它自己的 HTTP API，
+    # 不进 models.yaml 的端点表。不写进白名单就会被当成"已删端点的残留"清掉，
+    # 表现是每次重启翻译都悄悄退回云端默认模型。
+    keep_always = {"niutrans"}
+    orphans = [n for n in secrets_mod.names()
+               if n not in known and n not in keep_always]
     if orphans:
         for n in orphans:
             secrets_mod.drop(n)

@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import os
+
 from .. import modelcfg, secrets as secrets_mod
 from ..config import load_config
 from ..generate.llm import LLMClient
@@ -95,6 +97,10 @@ def build_engine() -> PrevisitEngine:
         _niutrans_key = None
     if _niutrans_key:
         pv["_niutrans_key"] = _niutrans_key
+        # 同时放进进程环境：预问诊引擎内部可能复制/重建 pv（以及独立部署路径
+        # 直接 load_previsit），环境变量是唯一不会在那一层被丢掉的通道。
+        # 只在内存里，不落盘、不写进任何 yaml。
+        os.environ["NIUTRANS_API_KEY"] = _niutrans_key
     store = Store(cfg.storage.data_dir / "previsit.db")
     llm = _main_llm_factory(pv)
     return PrevisitEngine(pv, store, llm, translator_factory=build_translator)

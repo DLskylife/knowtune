@@ -8,5 +8,5 @@
 # 模型服务页（主项目），不落在这个文件里。
 provider: aliyun
 model: deepseek-v4.1-flash-1017
-translator_provider: aliyun
-translator_model: deepseek-v4.1-flash-1017
+translator_provider: niutrans
+translator_model: ''

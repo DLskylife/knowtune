@@ -22,6 +22,7 @@ knowtune.generate.llm，就会连带拖进主项目的配置加载、密钥体�
 from __future__ import annotations
 
 import os
+import threading
 import time
 from typing import Any
 
@@ -382,15 +383,25 @@ class NiuTransLLM:
 
     OpenAI 兼容客户端只认 chat 消息，小牛只接受"一段文本 + 源/目标语种"。这里从
     消息里取最后一条 user 内容，按"文本里有没有汉字"判方向（本项目只做中↔维），
-    整段一次请求。免费额度每天约 20 万字符、QPS 5，长文本要切块后再调。
+    整段一次请求。
+
+    语种代码是 `zh` 和 `uy`——**不是** `ug`：`ug` 会返回 13007（语言不支持），
+    这是实测踩出来的。
+
+    免费档 QPS 是 5：这里用信号量限在飞请求 ≤5、并把发起间隔压到 ≥0.22 秒，
+    否则并发补译会直接撞 10001（QPS 超限）。限速在本地排队，比被服务端拒绝快。
     """
 
     def __init__(self, api_key: str, *,
                  base_url: str = "http://api.niutrans.com/NiuTransServer/translation",
-                 timeout_s: float = 20.0) -> None:
+                 timeout_s: float = 20.0, max_qps: int = 5) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.timeout_s = timeout_s
+        self._sem = threading.Semaphore(max(1, max_qps))
+        self._lock = threading.Lock()
+        self._last = 0.0
+        self._min_interval = 1.0 / max(1.0, max_qps)
 
     @staticmethod
     def _text(msgs: list[dict[str, str]]) -> str:
@@ -407,13 +418,19 @@ class NiuTransLLM:
             raise LLMError("NiuTrans：没有可翻译的文本")
         to_ug = any("\u4e00" <= ch <= "\u9fff" for ch in text)
         payload = {
-            "from": "zh" if to_ug else "ug",
-            "to": "ug" if to_ug else "zh",
+            "from": "zh" if to_ug else "uy",
+            "to": "uy" if to_ug else "zh",
             "apikey": self.api_key,
             "src_text": text,
         }
         try:
-            resp = httpx.post(self.base_url, data=payload, timeout=self.timeout_s)
+            with self._sem:
+                with self._lock:
+                    wait = self._min_interval - (time.monotonic() - self._last)
+                    if wait > 0:
+                        time.sleep(wait)
+                    self._last = time.monotonic()
+                resp = httpx.post(self.base_url, data=payload, timeout=self.timeout_s)
         except httpx.HTTPError as exc:
             raise LLMError(f"NiuTrans 请求失败：{type(exc).__name__}: {exc}") from exc
         if resp.status_code >= 400:
