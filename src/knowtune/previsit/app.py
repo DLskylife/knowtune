@@ -87,6 +87,14 @@ def build_engine() -> PrevisitEngine:
     pv = load_previsit()
     # 翻译模型也只认预问诊自己的配置，不读系统级 translate 角色（已删除）。
     secrets_mod.attach(cfg.storage.data_dir)
+    # 小牛翻译的 key 走主项目的 DPAPI 密文（和模型密钥一样），只在内存里交给
+    # 预问诊这一层；`src/previsit` 本身保持零依赖，不 import 主项目。
+    try:
+        _niutrans_key = secrets_mod.get("niutrans")
+    except Exception:
+        _niutrans_key = None
+    if _niutrans_key:
+        pv["_niutrans_key"] = _niutrans_key
     store = Store(cfg.storage.data_dir / "previsit.db")
     llm = _main_llm_factory(pv)
     return PrevisitEngine(pv, store, llm, translator_factory=build_translator)

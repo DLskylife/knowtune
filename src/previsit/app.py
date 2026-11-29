@@ -112,10 +112,18 @@ def build_translator(pv: dict[str, Any], main_llm: Any) -> Any:
     `retry_after=0` 是有意的：默认那 20 秒熔断窗口是为主问诊设计的（别每轮都
     白等一次超时），翻译链不行——它失败一次的代价是患者这一轮直接看不到回答，
     下一句必须重新试。"""
+    provider = str(pv.get("translator_provider") or "").strip()
+    # 小牛翻译走它自己的 HTTP API（OpenAI 兼容网关接不了）：有 key 就直接用，
+    # 没有就回退到网关链——总比整条翻译链空着强。
+    if provider == "niutrans":
+        key = (str(pv.get("_niutrans_key") or "").strip()
+               or os.environ.get("NIUTRANS_API_KEY", "").strip())
+        if key:
+            from .llm import NiuTransLLM
+            return NiuTransLLM(key)
     base = getattr(main_llm, "base_url", "") or gateway_url(pv)
     if not base:
         return None
-    provider = str(pv.get("translator_provider") or "").strip()
     model = (str(pv.get("translator_model") or "").strip()
              or os.environ.get("PREVISIT_TRANSLATOR_MODEL")
              or "deepseek-ai/DeepSeek-V4.1-Flash")

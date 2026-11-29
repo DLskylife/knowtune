@@ -377,6 +377,60 @@ class TranslatorChain:
         raise LLMError("翻译链上没有一个客户端给出内容")
 
 
+class NiuTransLLM:
+    """小牛翻译文本 API 客户端（中↔维）。
+
+    OpenAI 兼容客户端只认 chat 消息，小牛只接受"一段文本 + 源/目标语种"。这里从
+    消息里取最后一条 user 内容，按"文本里有没有汉字"判方向（本项目只做中↔维），
+    整段一次请求。免费额度每天约 20 万字符、QPS 5，长文本要切块后再调。
+    """
+
+    def __init__(self, api_key: str, *,
+                 base_url: str = "http://api.niutrans.com/NiuTransServer/translation",
+                 timeout_s: float = 20.0) -> None:
+        self.api_key = api_key
+        self.base_url = base_url
+        self.timeout_s = timeout_s
+
+    @staticmethod
+    def _text(msgs: list[dict[str, str]]) -> str:
+        for m in reversed(msgs):
+            if m.get("role") == "user":
+                return str(m.get("content") or "").strip()
+        return ""
+
+    def complete(self, msgs: list[dict[str, str]], *, temperature: float = 0.2,
+                 max_tokens: int = 320, reasoning: str | None = None,
+                 **_: Any) -> str:
+        text = self._text(msgs)
+        if not text:
+            raise LLMError("NiuTrans：没有可翻译的文本")
+        to_ug = any("\u4e00" <= ch <= "\u9fff" for ch in text)
+        payload = {
+            "from": "zh" if to_ug else "ug",
+            "to": "ug" if to_ug else "zh",
+            "apikey": self.api_key,
+            "src_text": text,
+        }
+        try:
+            resp = httpx.post(self.base_url, data=payload, timeout=self.timeout_s)
+        except httpx.HTTPError as exc:
+            raise LLMError(f"NiuTrans 请求失败：{type(exc).__name__}: {exc}") from exc
+        if resp.status_code >= 400:
+            raise LLMError(f"NiuTrans 返回 {resp.status_code}：{resp.text[:200]}")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise LLMError(f"NiuTrans 响应不是 JSON：{exc}") from exc
+        code = str(data.get("error_code") or "").strip()
+        if code not in ("", "0", "000000"):
+            raise LLMError(f"NiuTrans {code}: {data.get('error_msg') or ''}")
+        out = str(data.get("tgt_text") or "").strip()
+        if not out:
+            raise LLMError("NiuTrans 返回空译文")
+        return out
+
+
 def build_llm(pv: dict[str, Any] | None, fallback: Any = None) -> Any:
     """统一构造入口：网关优先，退回 fallback；显式关闭网关时直接用 fallback。"""
     return GatewayLLM.wrap(pv, fallback)

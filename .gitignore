@@ -88,3 +88,5 @@ _pm/
 tools/llama/*
 !tools/llama/README.md
 !tools/llama/.gitkeep
+# CUDA 版同一套二进制 + cudart（约 1.5GB，本机实验用，不入库）
+tools/llama-cuda/

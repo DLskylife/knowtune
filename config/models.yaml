@@ -49,11 +49,6 @@ providers:
       context: 4096
       path: data/models/Qwen-3b-doctor-weiyi-light-Q4_K_M.gguf
       port: 8099
-    - id: Hy-MT2-1.8B-Q4_K_M
-      alias: ''
-      context: 4096
-      path: data/models/Hy-MT2-1.8B-Q4_K_M.gguf
-      port: 8100
     - id: Qwen2.5-7B-Doctor-Q4_K_M
       alias: ''
       context: 4096
