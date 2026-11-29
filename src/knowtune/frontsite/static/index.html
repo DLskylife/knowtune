@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ئۇيغۇر تېبابىتى بىلىم سوئال-جاۋاب سىستېمىسى</title>
-<link rel="stylesheet" href="/style.css?v=1.7.63">
+<link rel="stylesheet" href="/style.css?v=1.7.67">
 <link rel="icon" href="data:,">
 <script>
   /*
@@ -16,7 +16,7 @@
    * 版本」，不是「刷过一次」——早先写死 "1"，第一次升级刷过之后，后面
    * 每次升级都被这枚标记挡住，浏览器一直跑旧 JS，界面修了也看不见。
    */
-  window.SITE_REQ_BUILD = "1.7.63";
+  window.SITE_REQ_BUILD = "1.7.67";
   addEventListener("load", function () {
     if (window.SITE_BUILD === window.SITE_REQ_BUILD) return;
     const key = "knowtune.site.reloaded";
@@ -46,12 +46,6 @@
       </div>
     </div>
 
-    <!-- 古籍原文阅读：只在古籍板块出现，点开直接进书目/首卷。
-         维医问答的引用也能点开同一套阅读器看原段，但入口藏在引用条目上。 -->
-    <button class="side-browse" id="btnBrowse" type="button" hidden></button>
-    <!-- 体质自测：只在维医板块出现。 -->
-    <button class="side-browse" id="btnQuiz" type="button" hidden></button>
-
     <!-- 新对话：整栏一颗通栏按钮，和参考界面同一个位置、同一个分量。
          以前藏在「对话」标题行的一个小加号里——三栏并排之后，那颗加号
          跟板块导航抢层级，用户找新对话得先找标题行。 -->
@@ -64,6 +58,11 @@
          前两个是同一套问答、只是检索范围不同（维医库 vs 古籍），所以它们
          共用一个会话列表；预问诊是另一条链路，进去就没有"对话历史"可列。 -->
     <nav class="nav" id="nav" aria-label="板块"></nav>
+
+    <!-- 板块内的工具入口，跟在导航后面：它们服务的是"当前板块"，
+         压在新对话上面会让人以为也是开新会话。 -->
+    <button class="side-browse" id="btnBrowse" type="button" hidden></button>
+    <button class="side-browse" id="btnQuiz" type="button" hidden></button>
 
     <div class="side-hist" id="sideHist">
       <div class="hist-head">
@@ -97,6 +96,7 @@
 
     <main class="chat" id="chat">
       <div class="welcome" id="welcome" hidden>
+        <p class="wel-eyebrow" id="welEyebrow" dir="auto"></p>
         <div class="wel-wrap">
           <span class="brand-mark wel-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M4.6 19.4C4.6 11 9.6 5.6 19.8 4.2c-1 10.2-6.4 15.2-15.2 15.2Z"/><path d="M4.6 19.4c3.4-5.4 7.8-9.4 13.6-13.2"/></svg>
@@ -104,6 +104,28 @@
           <h2 class="wel-text" id="welText" dir="auto"></h2>
         </div>
         <p class="wel-hint" id="welHint" dir="auto"></p>
+        <!-- 能力入口条：空态不该只有一句招呼。三张卡片分别进古籍溯源、
+             体质自测、预问诊，把"这个系统能做什么"在首屏说清楚。 -->
+        <div class="feat" id="feat">
+          <button class="feat-card" type="button" data-feat="classic">
+            <span class="feat-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4 5.5c3.2-1.2 5.6-1.2 8 0 2.4-1.2 4.8-1.2 8 0v13c-3.2-1.2-5.6-1.2-8 0-2.4-1.2-4.8-1.2-8 0Z"/><path d="M12 5.5v13"/></svg>
+            </span>
+            <span class="feat-body"><b id="featClassicT"></b><small id="featClassicD"></small></span>
+          </button>
+          <button class="feat-card" type="button" data-feat="quiz">
+            <span class="feat-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A3.5 3.5 0 0 1 12 7a3.5 3.5 0 0 1 7 3.5C19 15.6 12 20 12 20Z"/></svg>
+            </span>
+            <span class="feat-body"><b id="featQuizT"></b><small id="featQuizD"></small></span>
+          </button>
+          <button class="feat-card" type="button" data-feat="pv">
+            <span class="feat-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M4.5 6.5h15v9h-8l-4 3v-3h-3Z"/><path d="M8 10h8M8 12.8h5"/></svg>
+            </span>
+            <span class="feat-body"><b id="featPvT"></b><small id="featPvD"></small></span>
+          </button>
+        </div>
       </div>
       <div class="msgs" id="msgs"></div>
       <!-- 预问诊用同一个聊天区、同一套气泡与输入框，只是把消息画在这里。
@@ -249,6 +271,6 @@
     </footer>
   </section>
 </div>
-<script src="/app.js?v=1.7.63"></script>
+<script src="/app.js?v=1.7.67"></script>
 </body>
 </html>

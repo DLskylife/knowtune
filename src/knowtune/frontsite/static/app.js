@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.63";
+window.SITE_BUILD = "1.7.67";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -104,6 +104,13 @@ const T = {
     pvSumNeed: "كەم دېگەندە ئىككى قېتىم مەسلىھەت سوراشنى تاماملاڭ",
     pvSumBusy: "ھاسىل قىلىنىۋاتىدۇ…",
     quizBtn: "مىزاج سىناش",
+    eyebrow: "ئۇيغۇر تېبابىتى · قوش تىللىق سورا-جاۋاب",
+    featClassicT: "قەدىمكى كىتابلارنى ئىز قوغلاش",
+    featClassicD: "ئەسلى تېكىست ۋە نەقىل مەنبەسى",
+    featQuizT: "مىزاج سىناش",
+    featQuizD: "تۆت خىل مىزاج ۋە پەرھىز تەكلىپلىرى",
+    featPvT: "ئالدىن مەسلىھەت",
+    featPvD: "ئالامەتلەرنى خۇلاسىگە رەتلەش",
     netErr: "تور ئۇلىنىشى ئۈزۈلدى، قايتا سىناڭ.",
     srvErr: "مۇلازىمەت ۋاقىتلىق ئىشلىمەيۋاتىدۇ.",
     modelErr: "جاۋاب مۇلازىمىتى تېخى ئۇلانمىدى، سەل تۇرۇپ قايتا سىناڭ.",
@@ -225,6 +232,13 @@ const T = {
     pvSumNeed: "至少完成两轮问诊",
     pvSumBusy: "生成中…",
     quizBtn: "体质自测",
+    eyebrow: "维吾尔医药 · 双语知识问答",
+    featClassicT: "古籍溯源",
+    featClassicD: "查原典、看引文出处",
+    featQuizT: "体质自测",
+    featQuizD: "四体液倾向与调养建议",
+    featPvT: "预问诊",
+    featPvD: "把症状整理成就诊小结",
     netErr: "网络连接中断，请重试。",
     srvErr: "服务暂时不可用。",
     modelErr: "答案服务还没连上，稍后再试。",
@@ -324,6 +338,13 @@ const T = {
     pvSumNeed: "Complete at least two turns first",
     pvSumBusy: "Generating…",
     quizBtn: "Temperament quiz",
+    eyebrow: "Uyghur medicine · Bilingual Q&A",
+    featClassicT: "Classic sources",
+    featClassicD: "Read originals, trace citations",
+    featQuizT: "Temperament quiz",
+    featQuizD: "Four humours & regimen tips",
+    featPvT: "Pre-consultation",
+    featPvD: "Turn symptoms into a visit summary",
     netErr: "Connection lost. Please retry.",
     srvErr: "Service temporarily unavailable.",
     modelErr: "The answer service is not connected yet. Please retry shortly.",
@@ -865,6 +886,25 @@ $("q").addEventListener("input", () => { autosize(); syncSend(); });
 $("q").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
 });
+function renderFeat() {
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v || ""; };
+  set("featClassicT", t.featClassicT);
+  set("featClassicD", t.featClassicD);
+  set("featQuizT", t.featQuizT);
+  set("featQuizD", t.featQuizD);
+  set("featPvT", t.featPvT);
+  set("featPvD", t.featPvD);
+}
+
+document.querySelectorAll(".feat-card").forEach((btn) => {
+  btn.onclick = () => {
+    const kind = btn.dataset.feat;
+    if (kind === "quiz") openQuiz();
+    else if (kind === "classic") switchView("classic");
+    else if (kind === "pv") switchView("pv");
+  };
+});
+
 $("btnNewChat").onclick = () => (view === "pv" ? pvReset() : newSession());
 $("btnSend").onclick = () => (busy ? stop() : send());
 
@@ -1839,7 +1879,9 @@ function applyChrome() {
   // 侧栏顶部（库名 + 规模）由 renderSideHead 统一管：它要跟着板块换库，
   // 不能在这里按全站合计写死。
   $("welText").textContent = c.welcome || "";
+  $("welEyebrow").textContent = t.eyebrow || "";
   $("welHint").textContent = t.welHint || "";
+  renderFeat();
   $("disclaimer").textContent = c.disclaimer || "";
   $("toBottomLabel").textContent = t.toBottom || "";
   // 资料语言取知识库真实语种，作答语言取当前界面语言——这两者都可能不是"中文/维语"，

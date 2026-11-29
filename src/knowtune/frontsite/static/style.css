@@ -1056,3 +1056,300 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
   line-height: 1.9; color: var(--ink-2); }
 .quiz-dis { margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.8; }
 @media (max-width: 640px) { .quiz-bar { grid-template-columns: 120px 1fr 22px; } }
+
+/* ============================================================ 视觉刷新 2026-11
+
+   原版是"白底 + 细线"的极简壳子：干净，但空态一大片白、没有视觉重心，
+   三个板块也长得一样。这一层只改观感，不动结构和交互：
+   - 暖纸底色 + 深绿主色 + 哑金线条；
+   - 空态给一个带几何纹样的主视觉，示例问题从胶囊升级成卡片；
+   - 答案、引用、输入框用卡片分层，滚动时看得出层次；
+   - 标题换衬线，正文仍用无衬线，长文阅读不受影响。
+   所有覆盖都放在文件末尾，方便一次性回退。 */
+
+:root {
+  --bg: #fbf8f1;
+  --side: #f4eee1;
+  --surface: #fffdf9;
+  --surface-2: #f7f2e7;
+  --surface-3: #efe7d6;
+  --line: #e5dbc7;
+  --line-soft: #efe8d9;
+  --ink: #1f2a24;
+  --ink-2: #56605a;
+  --ink-3: #8a9089;
+  --ink-4: #b3b7ad;
+  --acc: #0f6b4f;
+  --acc-2: #0a523d;
+  --acc-soft: #e7f2ec;
+  --acc-line: rgba(15, 107, 79, .24);
+  --gold: #a87b3f;
+  --gold-soft: rgba(168, 123, 63, .12);
+  --gold-line: rgba(168, 123, 63, .28);
+  --user-bg: #efe5d0;
+  --user-ink: #2b2a22;
+  --shadow-sm: 0 1px 2px rgba(58, 48, 28, .06);
+  --shadow: 0 6px 20px rgba(58, 48, 28, .07), 0 1px 2px rgba(58, 48, 28, .05);
+  --shadow-lg: 0 18px 48px rgba(58, 48, 28, .14), 0 3px 10px rgba(58, 48, 28, .06);
+  --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+}
+
+::selection { background: rgba(15, 107, 79, .16); }
+
+/* 主背景：暖纸 + 两团极淡的光 + 一层几何纹样（很浅，不抢正文） */
+.main {
+  background:
+    radial-gradient(1100px 560px at 82% -12%, rgba(15, 107, 79, .10), transparent 62%),
+    radial-gradient(900px 520px at -8% 108%, rgba(168, 123, 63, .10), transparent 58%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%230f6b4f' stroke-opacity='.028' stroke-width='1'%3E%3Cpath d='M70 8 86 38 116 54 86 70 70 100 54 70 24 54 54 38Z'/%3E%3Cpath d='M70 28 79 48 99 54 79 60 70 80 61 60 41 54 61 48Z'/%3E%3C/g%3E%3C/svg%3E"),
+    var(--bg);
+  background-attachment: fixed;
+}
+.chat { background: transparent; }
+
+/* 侧栏：暖色渐变 + 金线，品牌块更有分量 */
+.side {
+  background: linear-gradient(180deg, #f8f3e7 0%, #f2ecdd 100%);
+  border-right: 1px solid var(--line);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, .6) inset;
+}
+.side-head { padding-top: 18px; }
+.brand-mark {
+  background: linear-gradient(150deg, #12795a 0%, #0a4f3a 100%);
+  box-shadow: 0 0 0 3px rgba(168, 123, 63, .18), 0 4px 10px rgba(10, 79, 58, .18);
+}
+.brand-mark svg { stroke: #f7f2e6; }
+.side-name { font-family: var(--serif); font-size: 16px; letter-spacing: .01em; }
+.side-meta { letter-spacing: .01em; }
+.nav { gap: 2px; }
+.nav-item {
+  border-radius: 11px;
+  transition: background .16s, box-shadow .16s, transform .16s;
+}
+.nav-item:hover { background: rgba(255, 253, 249, .72); transform: translateX(1px); }
+.nav-item.on {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--acc), var(--shadow-sm);
+}
+.nav-item.on .ni-label { color: var(--acc-2); }
+.new-chat {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color .16s, box-shadow .16s, transform .16s;
+}
+.new-chat:hover { border-color: var(--acc-line); box-shadow: var(--shadow); transform: translateY(-1px); }
+.new-chat svg { stroke: var(--acc); }
+.side-browse {
+  background: var(--gold-soft);
+  border-color: var(--gold-line);
+  color: #7a5526;
+  border-radius: 11px;
+  transition: background .16s, border-style .16s;
+}
+.side-browse:hover { background: rgba(168, 123, 63, .18); }
+.hist-head { color: var(--ink-3); }
+.side-foot { background: linear-gradient(180deg, transparent, rgba(242, 236, 221, .9)); }
+
+/* 顶栏：半透明毛玻璃 + 细分隔线 */
+.top {
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  backdrop-filter: blur(10px) saturate(1.05);
+  border-bottom: 1px solid var(--line-soft);
+}
+.top h1, #siteTitle { font-family: var(--serif); letter-spacing: .02em; }
+
+/* 空态：主视觉 + 衬线标题 + 金线 */
+.welcome { position: relative; padding-top: 4px; }
+.welcome::before {
+  content: "";
+  position: absolute; left: 50%; top: -46px; width: 300px; height: 300px;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(15, 107, 79, .07), transparent 70%);
+  pointer-events: none;
+}
+.wel-wrap { gap: 14px; }
+.wel-mark {
+  width: 46px; height: 46px; border-radius: 14px;
+  box-shadow: 0 0 0 4px rgba(168, 123, 63, .14), 0 8px 20px rgba(10, 79, 58, .18);
+}
+.wel-mark svg { inset: 9px; width: 28px; height: 28px; }
+.wel-text {
+  font-family: var(--serif);
+  font-size: 30px; font-weight: 600; letter-spacing: .015em; line-height: 1.5;
+}
+.wel-hint { font-size: 13.5px; color: var(--ink-3); }
+.wel-hint::after {
+  content: ""; display: block; width: 34px; height: 1px; margin: 14px auto 0;
+  background: linear-gradient(90deg, transparent, var(--gold-line), transparent);
+}
+
+/* 示例问题：胶囊 → 卡片，带一颗小菱形；悬停轻微抬起 */
+.samples { gap: 10px; margin-top: 16px; max-width: 720px; }
+.chip {
+  height: auto; min-height: 40px; padding: 9px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  font-size: 13px;
+  transition: border-color .16s, box-shadow .16s, transform .16s, color .16s;
+}
+.chip::before {
+  content: ""; width: 6px; height: 6px; flex: none;
+  transform: rotate(45deg);
+  background: var(--gold); opacity: .7;
+}
+.chip:hover {
+  color: var(--acc-2); border-color: var(--acc-line);
+  box-shadow: var(--shadow); transform: translateY(-1px);
+  background: var(--surface);
+}
+
+/* 输入框：更厚的圆角与浮起感，聚焦时一圈绿光 + 一圈金线 */
+.box {
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgba(58, 48, 28, .08), 0 1px 2px rgba(58, 48, 28, .05);
+}
+.box:focus-within {
+  border-color: var(--acc-line);
+  box-shadow: 0 0 0 4px var(--acc-soft), 0 0 0 5px var(--gold-line),
+              0 12px 32px rgba(58, 48, 28, .10);
+}
+.send {
+  background: linear-gradient(160deg, #12795a, #0a523d);
+  box-shadow: 0 6px 14px rgba(10, 82, 61, .28);
+  transition: transform .14s, box-shadow .14s, filter .14s;
+}
+.send:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
+.send:disabled { background: var(--surface-3); box-shadow: none; }
+.tool, .kb-btn { background: var(--surface-2); border-color: transparent; }
+.composer { background: linear-gradient(180deg, rgba(251, 248, 241, 0), var(--bg) 42%); }
+
+/* 消息：答案用卡片分层；用户气泡换暖沙色，和整体纸感一致 */
+#msgs .msg.bot > .bot-main {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 14px 18px;
+  box-shadow: var(--shadow-sm);
+}
+.msg.user {
+  background: var(--user-bg);
+  border: 1px solid #e4d6b9;
+  box-shadow: 0 1px 2px rgba(58, 48, 28, .05);
+}
+#pvMsgs .msg.bot > .bot-main {
+  background: var(--acc-soft);
+  border: 1px solid rgba(15, 107, 79, .12);
+}
+
+/* 引用：卡片 + 金色编号 */
+.srcs summary {
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.src-item {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  transition: border-color .16s, background .16s, transform .16s;
+}
+.src-item:hover { border-color: var(--acc-line); background: var(--surface); transform: translateY(-1px); }
+.src-ns .n {
+  background: var(--gold-soft);
+  color: #7a5526;
+  border: 1px solid var(--gold-line);
+  border-radius: 6px;
+}
+
+/* 阅读器 / 自测 / 小结面板：同一套纸感 */
+.reader-panel { border-radius: 20px; box-shadow: var(--shadow-lg); border-color: var(--line); }
+.reader-head { background: linear-gradient(180deg, var(--surface-2), var(--surface)); }
+.reader-title { font-family: var(--serif); font-size: 16px; }
+.reader-body { font-size: 15px; line-height: 1.95; }
+.reader-foot { background: var(--surface-2); }
+
+/* 细滚动条也换暖色 */
+::-webkit-scrollbar-thumb { background: rgba(120, 100, 60, .18); border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(120, 100, 60, .28); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chip, .nav-item, .send, .src-item { transition: none !important; }
+}
+
+/* 空态能力入口条：三张卡分别进古籍溯源 / 体质自测 / 预问诊 */
+.feat {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px; max-width: 660px; margin: 30px auto 0; text-align: start;
+}
+.feat-card {
+  display: flex; gap: 11px; align-items: flex-start;
+  padding: 14px 14px 13px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: var(--shadow-sm); cursor: pointer; font: inherit;
+  text-align: start; transition: border-color .16s, transform .16s, box-shadow .16s;
+}
+.feat-card:hover { border-color: var(--acc-line); transform: translateY(-2px); box-shadow: var(--shadow); }
+.feat-ico {
+  width: 34px; height: 34px; border-radius: 10px; flex: none;
+  display: grid; place-items: center;
+  background: var(--acc-soft); color: var(--acc);
+}
+.feat-ico svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.feat-body b { display: block; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.feat-body small { display: block; margin-top: 3px; font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+@media (max-width: 820px) {
+  .feat { grid-template-columns: 1fr; max-width: 420px; }
+}
+
+
+/* 工具入口跟在导航后：更紧凑，不和新对话抢层级 */
+.side-browse { margin: 2px 12px 6px; height: 30px; font-size: 12px; }
+.nav + .side-browse { margin-top: 10px; }
+.side-browse + .side-browse { margin-top: 0; }
+
+/* 顶栏胶囊：给一点实体感（空态下整条会淡出，不影响） */
+.top-id {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 14px 5px 12px;
+  box-shadow: var(--shadow-sm);
+}
+
+
+/* 空态眉题：一行金色小字，把这是什么说在标题之前 */
+.wel-eyebrow {
+  margin: 0 0 10px; font-size: 11.5px; font-weight: 600;
+  letter-spacing: .18em; color: var(--gold);
+}
+html[lang=ug] .wel-eyebrow { letter-spacing: 0; font-size: 13px; }
+
+
+/* 窄屏收口：示例卡和入口条不允许把页面撑出横向滚动 */
+html, body { max-width: 100%; }
+body { overflow-x: hidden; }
+@media (max-width: 860px) {
+  .welcome { padding: 8px 16px 22px; }
+  .samples { max-width: 100%; box-sizing: border-box; }
+  .chip { min-width: 0; max-width: 100%; }
+  .chip .txt { overflow: hidden; }
+  .feat { max-width: 100%; margin-top: 22px; }
+  .composer { padding-inline: 12px; }
+  .wel-text { font-size: 21px; }
+  .wel-mark { width: 30px; height: 30px; border-radius: 9px; }
+  .wel-mark svg { inset: 6px; width: 18px; height: 18px; }
+  #msgs .msg.bot > .bot-main { padding: 12px 14px; }
+}
+@media (max-width: 560px) {
+  .wel-text { font-size: 19px; }
+}
