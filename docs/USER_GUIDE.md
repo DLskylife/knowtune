@@ -92,7 +92,7 @@ knowtune serve --port 8013
 
 **支撑度只在后台 `/api/ask` 链路计算，前台 `/api/ask` 不调用 `support.evaluate`。** 后台链路是 `… → cite.verify → verbatim_ratio → support.evaluate → SSE done`；前台链路到 `cite.verify → done` 为止，用证据分档 `high/mid/low`（`generate/evidence.py` 把「这批资料有多可信」量化成三档）代替。`http://127.0.0.1:8013/v1/chat/completions` 是纯转发网关，不进任何一条链路。前台链路与 `/v1` 网关都不算支撑度。
 
-**证据分档 high / mid / low** 在前台生成前给出，模型据此决定措辞强度；它不直接拒答。拒答由 `engine.search` 里的 `refusal.min_score`（拒答最低分）+ `min_margin`（最低分差）判定，不达标走拒答模板而不是硬编。kb 2 用标定值 0.581，kb 3 / kb 4 用出厂 0.35，见 §5。
+**证据分档 high / mid / low** 在前台生成前给出，模型据此决定措辞强度；它不直接拒答。拒答由 `engine.search` 里的 `refusal.min_score`（拒答最低分）+ `min_margin`（最低分差）判定，不达标走拒答模板而不是硬编。kb 2 用标定值 0.514，kb 3 / kb 4 用出厂 0.35，见 §5。
 
 **SSE 流式**：`generation` 走 SSE（Server-Sent Events，服务端推送式流式输出），边生成边推 `delta`。本地 7B 一次完整回答实测 222 秒（CPU 推理，2026-11-07），SSE 已有，但检索完到首 token 之间仍静默——等待时没有进度可看，这是当前事实。
 
@@ -134,7 +134,7 @@ knowtune serve --port 8013
 | `fusion.top_k`（送精排候选数） | 10 | 降到 8 会掉分；候选池缩到 12 条时 R@5 反跌到 75%（维医语料，2026-11-07）；升到 20 只慢不更好 |
 | `rerank.top_k / max_length / batch_size / timeout_s`（精排条数 / 截断长度 / 批大小 / 超时秒） | 5 / 384 / 32 / 8.0 | `max_length` 改 512 更慢且更差（8.16 s / top1 0.636 / MRR 0.750，对比现值 3.07 s / 0.727 / 0.807，维医库 22 道口语题，2026-11-07）；超时 8 s 即回退融合顺序并打 `degraded=rerank_timeout` |
 | `mmr.enabled` / `expand.enabled` / `query_rewrite.enabled`（MMR 去冗余 / 邻块扩展 / 查询改写） | false / false / false | 三项均未启用。打开会各自引入一条新分支与新的延迟、新的错误面，当前没有实测支撑，别当优化开关用 |
-| `refusal.min_score / min_margin`（拒答最低分 / 最低分差） | 0.35 / 0.0 | 出厂值；kb 2 由按库标定覆盖为 0.581。**必须标定，不要手填** |
+| `refusal.min_score / min_margin`（拒答最低分 / 最低分差） | 0.35 / 0.0 | 出厂值；kb 2 由按库标定覆盖为 0.514。**必须标定，不要手填** |
 | `generation.temperature / max_tokens / context_token_budget`（生成温度 / 最大 token / 上下文预算） | 0.3 / 3072 / 6000 | `disable_thinking: true`，SSE 流式。温度调高答案更发散、更可能带通用知识；上下文预算决定能带多少证据进 prompt，砍太小会把真命中截掉 |
 | `chat.history_turns / history_token_budget`（前台会话的上下文轮数 / 历史预算） | 5 / 1500 | 调大更连贯但更慢、更费预算；调小多轮追问会丢上下文 |
 
@@ -158,7 +158,7 @@ knowtune serve --port 8013
 **现行只有 kb 2 有按库标定文件 `data/calibration/kb_2.json`**（2026-11-07 核对）：
 
 - `calibrated_at=2026-11-06T09:01:29Z`、`method=real-questions`、`model=BAAI/bge-small-zh-v1.5@512`、`n_docs=31`、`reliable=true`。
-- 拒答侧：`min_score=0.581`、`AUC=1.0`、`verdict=usable`、`min_margin=0.0`、`false_refusal_rate=0.0`、`missed_refusal_rate=0.0`、`n_samples=52`。
+- 拒答侧：`min_score=0.514`、`AUC=1.0`、`verdict=usable`、`min_margin=0.0`、`false_refusal_rate=0.0`、`missed_refusal_rate=0.0`、`n_samples=52`。
 - 支撑度侧：`AUC=0.992`、`auc_fact=0.514`、`threshold=0.665`、两侧误判 0.0435、`n_samples=69`。
 
 生效条件（`config.py:495-510`）：kb_id 非空 + 文件存在 + JSON 可读 + **模型指纹等于 `embedding.model@dim`**（即 `BAAI/bge-small-zh-v1.5@512`）。换嵌入模型会让指纹对不上，标定自动失效、退回粗筛。
@@ -169,12 +169,12 @@ knowtune serve --port 8013
 
 **标定工具 `model-eval/calibrate.py` 已随评测台迁出为独立项目，本仓库不自带**；主项目只读 `data/calibration/` 里的结果。要重标得去 `model-eval` 项目跑，再把 `kb_<id>.json` 放回本目录。
 
-**历史数字（已失效，仅作对照）**：更早的 `0.54`；评测台迁出前（2026-11 前）上一轮的 `0.692` / `AUC 0.959` / 61 组留一法 / 误拒 4.9% / 漏拒 23%；以及旧格式全局标定 `data/refusal_calibration.json`（`reliable:false`）。这些在 2026-10 实现期与 2026-11 前曾使用，**现均已失效**。现行判据只认 `kb_2.json` 的 `0.581 / AUC 1.0 / 52 组 / real-questions / 2026-11-06`，以及 kb 3、kb 4 与全局口径的出厂 `0.35`。
+**历史数字（已失效，仅作对照）**：更早的 `0.54`；评测台迁出前（2026-11 前）上一轮的 `0.692` / `AUC 0.959` / 61 组留一法 / 误拒 4.9% / 漏拒 23%；以及旧格式全局标定 `data/refusal_calibration.json`（`reliable:false`）。这些在 2026-10 实现期与 2026-11 前曾使用，**现均已失效**。现行判据只认 `kb_2.json` 的 `0.514 / AUC 1.0 / 52 组 / real-questions / 2026-11-06`，以及 kb 3、kb 4 与全局口径的出厂 `0.35`。
 
 **可复制的核对命令**（服务按 8013 启动后）：
 
 ```bash
-# 逐库看生效阈值：kb 2 应为 0.581 / calibrated / auc=1.0
+# 逐库看生效阈值：kb 2 应为 0.514 / calibrated / auc=1.0
 curl -s "http://127.0.0.1:8013/api/status?kb_id=2" | python -m json.tool
 # kb 3 / kb 4 应为 0.35 / advisory「本库尚未标定」
 curl -s "http://127.0.0.1:8013/api/status?kb_id=3" | python -m json.tool
@@ -265,7 +265,7 @@ cat data/calibration/kb_2.json
 | 第一次提问慢 | 冷启 43–93 秒预热 + 首次精排载入 1.1 GB 权重 | 等 `GET /api/status` 的 `warmup.state=ready`；不是精排没预热（4096 条打分缓存已有）。本地 CPU 推理固有开销，换更快后端才是解法 |
 | 翻译不走 | `translate` 角色当前解析为 `siliconflow::tencent/Hunyuan-MT-7B`；后端不可用、密钥失效或被判为无需翻译时会退原文并挂提示条 | 先看 `GET /api/info` 的角色解析，再去「模型服务」页确认该后端可用；别只重发问题 |
 | 板块切换无内容 | 切换会换会话 / 标题 / 绑定库；目标库没绑、库不存在、或库里没有 `ready` 文档时会空白 | 查 `GET /api/info` 文档数与 `instances.yaml` 的 `kb_id` / `classic_kb_id` 是否指向本机存在的库（SQLite id 自增，换机器后不是原值）；改完在后台「站点」页应用或重启 |
-| `GET /api/status` 误判「标定失效」 | 不带 `kb_id` 只报全局出厂 `0.35, mode=advisory` | 带 `?kb_id=2` 看该库生效值 0.581 / AUC 1.0 / calibrated；标定按库存，见 §5 |
+| `GET /api/status` 误判「标定失效」 | 不带 `kb_id` 只报全局出厂 `0.35, mode=advisory` | 带 `?kb_id=2` 看该库生效值 0.514 / AUC 1.0 / calibrated；标定按库存，见 §5 |
 | 只返回引用、没有答案 | 生成后端没配密钥或端点不可达 | 「模型服务」页加端点、填密钥；那一节的服务状态会显示端点是红的 |
 | 精排显示「已关闭」 | 这个库的参数里关了（出厂默认开着） | 知识库页 → 参数 → 「精排与去重」→ 启用精排；库参数是独立全量快照，看的是本库的值 |
 

@@ -438,11 +438,11 @@ SQLite FTS5 的默认 `unicode61` 对中文不分词，整句会被当成一个 
 
 - 标定文件按库：`data/calibration/kb_<id>.json`。**当前只有 `kb_2.json` 存在**。
 - `kb_2.json`：`calibrated_at=2026-11-06T09:01:29Z`、`method=real-questions`、`model=BAAI/bge-small-zh-v1.5@512`、`n_docs=31`、`reliable=true`。
-  - refusal：`auc=1.0`、`verdict=usable`、`min_score=0.581`、`min_margin=0.0`、`false_refusal_rate=0.0`、`missed_refusal_rate=0.0`、`n_samples=52`。
+  - refusal：`auc=1.0`、`verdict=usable`、`min_score=0.514`、`min_margin=0.0`、`false_refusal_rate=0.0`、`missed_refusal_rate=0.0`、`n_samples=52`。
   - support：`auc=0.992`、`auc_fact=0.514`、`threshold=0.665`、两侧误判 0.0435、`n_samples=69`。
 - 生效条件（`config.py:495-510`）：`kb_id` 非空 + 文件存在 + JSON 可读 + **模型指纹等于 `embedding.model@dim`**。指纹对不上自动失效，不套用旧数字。
 - 实测状态：
-  - `GET /api/status?kb_id=2` → `min_score=0.581, mode=calibrated, auc=1.0, calibrated_at=2026-11-06T09:01:29Z`。
+  - `GET /api/status?kb_id=2` → `min_score=0.514, mode=calibrated, auc=1.0, calibrated_at=2026-11-06T09:01:29Z`。
   - `?kb_id=3` / `?kb_id=4` → `0.35, mode=advisory, note="本库尚未标定，阈值是出厂值"`。**kb3 / kb4 无标定文件，用出厂 0.35**。
   - **不带 `kb_id`** → 全局 `0.35, mode=advisory, note="全局标定样本不足，已回退出厂阈值"`。**这是全局口径，不代表按库标定失效**——读状态栏必须先问「带没带 kb_id」。
   - 全局 `/api/status` 的 `support` 段是 `threshold=0.55, weak_ratio=0.3, calibrated=false`；按库标定后会用 `0.665`。
@@ -745,7 +745,7 @@ effective_fields(): 逐字段
 |---|---|---|
 | F3.1 上下文装填 | ✅ | 按相关度排序 + `context_token_budget` 裁剪，记录 used/dropped（§5.2） |
 | F3.2 强制引用 | ✅ | 编号可点击回查原文；`cite.verify` 算覆盖率与越界编号（§5.3，形式指标） |
-| F3.3 拒答机制 | ⚠️ | 双条件（绝对阈值 + 分布区分度）。**只有 kb2 有标定**（现行 `0.581 / AUC 1.0 / 52 组`，§5.6）；kb3/kb4 用出厂 0.35。且**分数阈值分不开「相似但无答案」**（§5.6 方法边界） |
+| F3.3 拒答机制 | ⚠️ | 双条件（绝对阈值 + 分布区分度）。**只有 kb2 有标定**（现行 `0.514 / AUC 1.0 / 52 组`，§5.6）；kb3/kb4 用出厂 0.35。且**分数阈值分不开「相似但无答案」**（§5.6 方法边界） |
 | F3.4 流式输出 | ✅ | SSE，progress/meta/delta/done/error 五类事件，检索阶段先推进度、再推 citations 骨架 |
 | F3.5 后端可配置 | ✅ | 任意 OpenAI 兼容 provider（`siliconflow` / `local` / `deepseek`），前端下拉切换，密钥 DPAPI |
 | F3.6 生成参数可调 | ✅ | `temperature` / `max_tokens` / `context_token_budget` / prompt 覆盖层，temperature 默认 0.3 |
@@ -801,7 +801,7 @@ effective_fields(): 逐字段
   - 引用按名次取：`config/default.yaml:67` 的 `rerank.top_k: 5` 是**可配置**的条数，`retrieve/engine.py:380` 取 `candidates[:top_k]`；缺的是按精排分数设下限，当前前 5 名无论多低分都进上下文，只受 token 预算截断。改 `top_k` 能调条数，改不出「低分不送」。
   - 支撑度是主题级判据：`generate/support.py` 的窗口最大余弦对「换一批不相关文档」AUC 0.992、阈值 0.665、两侧误判 0.0435（69 样本），对**同块事实篡改**（`300ml→700ml`）只有 0.514。`anchors_of()` 刻意不收裸数字（高频、无区分度），靠数字+单位、型号、版本号等锚点兜到约 84%。要补数值一致性校验只能做弱提示：引用编号、日期、单位换算、用户问题里自带的数字都会误报。
   - 拒答是第一道筛子：kb2 的 52 组样本误拒 / 漏拒均为 0，这个满分来自样本构造，有乐观偏差；拦截主力在生成后的支撑度与 `generate/cite.py` 的引用校验。
-- **B 资产与标定边界**：现行生效文件只有 `data/calibration/kb_2.json`（`0.581` / AUC 1.0 / 52 组 `real-questions` / 2026-11-06，支撑度 `0.665` / 两侧误判 0.0435 / 69 样本），kb3、kb4 用出厂 `0.35`。`config.py:495-510` 的四个生效条件里，**模型指纹等于 `embedding.model@dim`** 最易被忽略——换嵌入模型或维度会让标定静默失效并退回出厂值，界面只提示「本库尚未标定」。旧 `data/refusal_calibration.json`（全局格式、`reliable:false`）盘上可能还在，但代码读的是 `data/calibration/kb_<id>.json`，**盘上有文件 ≠ 生效**。融合权重（两套探针 × 两个种子 × n≈300）与标定都只在维医语料测过，换语料后 BM25 与向量的强弱关系可能反转。`model-eval/calibrate.py` 已随评测台迁出，本仓库只读结果。**2026-11-21 语料构成已变**：kb2 从 26 篇 / 322 块扩到 46 篇 / 507 块（新增 20 篇现代医学常见病参考，《默沙东诊疗手册》大众版），`kb_2.json` 的 `0.581` 是旧分布上标的，文件没重跑——阈值仍按旧分布生效，接上生成后端后应以新语料重标一次再采信误拒 / 漏拒数字。
+- **B 资产与标定边界**：现行生效文件只有 `data/calibration/kb_2.json`（`0.514` / AUC 1.0 / 52 组 `real-questions` / 2026-11-06，支撑度 `0.665` / 两侧误判 0.0435 / 69 样本），kb3、kb4 用出厂 `0.35`。`config.py:495-510` 的四个生效条件里，**模型指纹等于 `embedding.model@dim`** 最易被忽略——换嵌入模型或维度会让标定静默失效并退回出厂值，界面只提示「本库尚未标定」。旧 `data/refusal_calibration.json`（全局格式、`reliable:false`）盘上可能还在，但代码读的是 `data/calibration/kb_<id>.json`，**盘上有文件 ≠ 生效**。融合权重（两套探针 × 两个种子 × n≈300）与标定都只在维医语料测过，换语料后 BM25 与向量的强弱关系可能反转。`model-eval/calibrate.py` 已随评测台迁出，本仓库只读结果。**2026-11-21 语料构成已变**：kb2 从 26 篇 / 322 块扩到 46 篇 / 507 块（新增 20 篇现代医学常见病参考，《默沙东诊疗手册》大众版），`kb_2.json` 的 `0.514` 是旧分布上标的，文件没重跑——阈值仍按旧分布生效，接上生成后端后应以新语料重标一次再采信误拒 / 漏拒数字。
 - **C 部署与性能取舍**：精排 `10 × 384` 在 CPU 上 3.07 s（§4.4、§11）；减候选掉 top1（8 条时 0.727 → 0.682），缩截断会让答案落在块中段时排不出（`10×128` 分数虽高但只看标题首段），所以调这两个参数消除不了延迟。单机单用户（SQLite + 进程内模型，无并发控制），本地 7B 完整回答 222 秒、嵌入编码约 21 chunk/s；SSE 五类事件里 `progress` 已覆盖检索阶段（§5.5），生成侧首 token 仍受模型速度限制。后台无入站鉴权、默认只监听 `127.0.0.1`，是既定取舍，要上公网必须先补鉴权层。`data/` 与 `tools/llama/` 的大件被 `.gitignore` 排除（数据库、模型权重、密钥、本机上传的第三方文档），受版本控制的是代码、文档、配置模板、目录骨架与两批公开样例语料（`data/uploads/weiyi/` 26 篇维医指南、`data/corpus/现代医学/` 20 篇参考摘要）；clone 后须自行下载模型、初始化数据库、绑定库 id。GitHub git 端点在此网络返回 502，推送走 `api.github.com` 的 Git Data API。
 
 **两组延迟数字不是同一组实验**：3.07 s 来自 `model-eval/scan_rerank.py` 参数扫描（维医库 22 道口语题、现行 `10 × 384`、计时口径是精排这一步），19ms → 7.5s 与「候选池 12 条反跌 75%」来自另一组 R@5 收益对照实验（端到端检索延迟、更早的候选配置）。逐项对照表在 [README.md](../README.md)「两组延迟数字为什么不一样」，本节不重复。现行端到端延迟以响应里的 `timings_ms.rerank_ms` 为准。

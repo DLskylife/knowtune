@@ -262,7 +262,7 @@ curl -s -N -X POST http://127.0.0.1:8800/api/ask \
 ### 状态栏四个容易看错的口径（2026-11-07 实测）
 
 - **`GET /api/status` 不带 `kb_id`** 报的是全局出厂配置：拒答 `min_score=0.35`、`mode=advisory`、提示「全局标定样本不足，已回退出厂阈值」。这是**全局口径，不代表按库标定失效**——标定是 `calibration`（标定）按库存的，首页看的是全局。
-- **带 `?kb_id=2`** 才是维医库的现行标定：`min_score=0.581`、`auc=1.0`、`mode=calibrated`、`calibrated_at=2026-11-06T09:01:29Z`（`data/calibration/kb_2.json`，`method=real-questions`，52 组样本）。生效条件：kb_id 非空 + 文件存在 + JSON 可读 + 模型指纹等于 `embedding.model@dim`。
+- **带 `?kb_id=2`** 才是维医库的现行标定：`min_score=0.514`、`auc=1.0`、`mode=calibrated`、`calibrated_at=2026-11-06T09:01:29Z`（`data/calibration/kb_2.json`，`method=real-questions`，52 组样本）。生效条件：kb_id 非空 + 文件存在 + JSON 可读 + 模型指纹等于 `embedding.model@dim`。
 - **`?kb_id=3` / `?kb_id=4`** 返回 `0.35, mode=advisory`，提示「本库尚未标定，阈值是出厂值」：临床药理库与古籍库确实没有标定文件。当前只有 `kb_2.json` 存在；需要时用已迁出的 `model-eval/calibrate.py` 重跑再放回 `data/calibration/`。全局 `/api/status` 的 `support` 段是 `threshold=0.55, calibrated=false`；按库标定后改用 `0.665`。
 - **精排看 `rerank.enabled=true` 且日志无 `degraded`**：三个库的 `retrieval.rerank.enabled` 均为 `true`，`/api/status` 报 `rerank.enabled=true, last_error=null`；检索日志里没有 `rerank_model_missing` / `rerank_timeout` 等降级标记，才算真的在跑。降级标记共六类（`rerank_unavailable` / `rerank_model_missing` / `rerank_load_failed` / `rerank_timeout` / `rerank_failed` / `rerank_bad_output`），加链路级的 `dense_unavailable` / `dense_disabled` / `sparse_failed` / `mmr_failed` / `refusal_uncalibrated` / `llm_error:`。
 
@@ -286,7 +286,7 @@ curl -s -N -X POST http://127.0.0.1:8800/api/ask \
 | 换机器后已保存的密钥失效 | DPAPI 密文绑账户 + 本机 | 界面重填（§3），或改走 `api_key_env` 环境变量 |
 | 8800 端口被占 | 上次服务没退干净 | `netstat -ano | findstr :8800` 找 PID 结束它；或改 `instances.yaml` 的 `port`（8800–8899） |
 | 首次提问特别慢 | 冷启 43–93 秒（16 核 CPU）+ 首次精排载入 1.1 GB | 等 `warmup.state=ready`；本地 CPU 推理固有开销，换更快后端才是解法 |
-| 状态栏显示「全局标定样本不足」/ 阈值 0.35 | 不带 `kb_id` 调 `/api/status` 只报全局出厂值 | 带 `?kb_id=2` 看该库生效值 0.581 / AUC 1.0；标定按库存，见 §9 四个口径 |
+| 状态栏显示「全局标定样本不足」/ 阈值 0.35 | 不带 `kb_id` 调 `/api/status` 只报全局出厂值 | 带 `?kb_id=2` 看该库生效值 0.514 / AUC 1.0；标定按库存，见 §9 四个口径 |
 | 提示词改了不生效 / 板块与后端谁优先分不清 | 按已修正前的旧注释理解优先级 | 以 `promptcfg.py:337-344` 为准：`by_provider` > `by_scope` > `default` > 内置，见 §8；同名字段两层都配时后端级盖过板块级 |
 
 ---

@@ -298,6 +298,11 @@ class LLMClient:
             # 推理内容不进答案，干脆别让模型想——省 token，也不会漏 <think> 出来。
             # vLLM / LM Studio 认这个字段；不认的服务端当多余字段忽略。
             payload["chat_template_kwargs"] = {"enable_thinking": False}
+            # 云端推理模型（DeepSeek / Qwen 系）不认 chat_template_kwargs，只认
+            # reasoning_effort。配置里 disable_thinking=true 时，这条对
+            # 所有调用都该生效，否则每次生成都先烧一百多个思考 token
+            # （实测同一条 2.7s → 1.2s）。
+            payload.setdefault("reasoning_effort", "none")
         if reasoning:
             # 真正能让推理模型闭嘴的是这个。2026-10-29 实测 deepseek-flash：
             # enable_thinking=false 被无视（照样烧 1020 个 reasoning token），
