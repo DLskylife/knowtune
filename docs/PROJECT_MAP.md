@@ -279,7 +279,7 @@ KnowTune 是本地单机知识库问答系统：一个 FastAPI 进程（`api/app
 
 `data/library.db` 是主库（WAL 模式，运行期还有 `library.db-wal` / `library.db-shm`）：8 张实体表 `kb` / `document` / `chunk` / `embedding` / `session` / `message` / `query_log` / `feedback`，加 1 张 FTS5 虚表 `chunk_fts`（及 5 张自动影子表）。`data/previsit.db` 是预问诊会话库，`data/previsit/kg.db` 是知识图谱，`data/models/` 放本地嵌入与精排权重，`data/uploads/` 放上传副本。
 
-`data/calibration/` 是按库标定目录，命名 `data/calibration/kb_<id>.json`；**当前只有 `data/calibration/kb_2.json` 存在**，kb3 / kb4 无标定文件、回退出厂阈值。旧格式全局标定文件 `data/refusal_calibration.json` 已不生效（历史，主项目只读 `data/calibration/`）；标定工具已随评测台迁出为独立项目，本仓库不自带。
+`data/calibration/` 是按库标定目录，命名 `data/calibration/kb_<id>.json`；**当前只有 `data/calibration/kb_2.json` 存在**，kb 3（古籍）无标定文件、回退出厂阈值。旧格式全局标定文件 `data/refusal_calibration.json` 已不生效（历史，主项目只读 `data/calibration/`）；标定工具已随评测台迁出为独立项目，本仓库不自带。
 
 `data/secrets.json` 是 Windows DPAPI 密文，**绑当前账户 + 本机**：换账户、换机器、把文件拷走都只是一串解不开的字节，迁移后需在模型页重填密钥。整个 `data/` 被 `.gitignore` 排除，不进版本库；备份要连 `data/` 一起带走，但密钥密文换机不可解，别指望靠拷贝 `secrets.json` 免重填。
 

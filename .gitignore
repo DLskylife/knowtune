@@ -46,6 +46,7 @@ data/uploads/weiyi/*
 data/corpus/*
 !data/corpus/.gitkeep
 !data/corpus/现代医学/
+!data/corpus/古籍/
 !data/corpus/现代医学_来源清单.md
 data/corpus/_raw/
 data/corpus/临床药理/

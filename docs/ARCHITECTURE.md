@@ -208,7 +208,7 @@ scripts/                  fake_llm.py / get_llama.py / shot_models.py
 
 **采集时行数（2026-11-07，`data/library.db`）**：`chunk` 28020、`document` 32、`embedding` 28552、`kb` 3、`session` 18、`message` 54、`query_log` 110、`feedback` 2。3 个知识库、32 篇文档全部 `ready`、28020 个 chunk、28020 条 512 维向量。`embedding` 比 `chunk` 多，是按 `content_hash` 跨文档 / 跨代次复用向量的结果，不是脏数据。
 
-**两种统计口径不矛盾**：前台 `/api/info` 报 `docs=31 / chunks=1442` 是**站点绑定库（kb2 + kb4）的口径**；后台全局是 32 / 28020。差额主要来自 kb3（临床药理）不属于该站点。写状态栏时必须带「哪个口径」，否则会出现「文档数对不上」的假故障。
+**统计口径**：前台 `/api/info` 报 `docs=57 / chunks=984`，是**站点绑定库（kb2 维医 + kb3 古籍）的口径**；后台全局与它一致（本部署只有这两个内容库，另有空的 kb1）。写状态栏时仍要带「哪个口径」，否则多库部署下会出现「文档数对不上」的假故障。
 
 ### 3.2 向量存 BLOB，而不是单文件
 
@@ -443,7 +443,7 @@ SQLite FTS5 的默认 `unicode61` 对中文不分词，整句会被当成一个 
 - 生效条件（`config.py:495-510`）：`kb_id` 非空 + 文件存在 + JSON 可读 + **模型指纹等于 `embedding.model@dim`**。指纹对不上自动失效，不套用旧数字。
 - 实测状态：
   - `GET /api/status?kb_id=2` → `min_score=0.514, mode=calibrated, auc=1.0, calibrated_at=2026-11-06T09:01:29Z`。
-  - `?kb_id=3` / `?kb_id=4` → `0.35, mode=advisory, note="本库尚未标定，阈值是出厂值"`。**kb3 / kb4 无标定文件，用出厂 0.35**。
+  - `?kb_id=3` → `0.35, mode=advisory, note="本库尚未标定，阈值是出厂值"`。**kb 3（古籍）无标定文件，用出厂 0.35**。
   - **不带 `kb_id`** → 全局 `0.35, mode=advisory, note="全局标定样本不足，已回退出厂阈值"`。**这是全局口径，不代表按库标定失效**——读状态栏必须先问「带没带 kb_id」。
   - 全局 `/api/status` 的 `support` 段是 `threshold=0.55, weak_ratio=0.3, calibrated=false`；按库标定后会用 `0.665`。
 - `verdict` 三档 `usable / weak / invalid`（`config.py` 的 `_verdict_of`）：AUC ≥ 0.8 为 usable、≥ 0.7 为 weak、否则 invalid。**AUC < 0.7 时不写阈值**，退回粗筛，界面直说「判据不成立」。测出一个判据不成立，比换个数继续装更有用。
@@ -604,7 +604,7 @@ effective_fields(): 逐字段
 | 板块 | 引擎 | 绑定 | 状态 |
 |---|---|---|---|
 | `med` | 主库 RAG | kb 2，26 篇文档 / 322 块 | 开 |
-| `classic` | 独立库 RAG | kb 4，5 篇文档 / 1120 块 | 开 |
+| `classic` | 独立库 RAG | kb 3，9 篇文档 / 271 块 | 开 |
 | `pv` | 预问诊引擎，**不检索知识库** | — | 开 |
 
 三板块可在后台「站点」页的内联配置区里分别配：显示名、开关、`translate`/`generate` 后端、专属提示词（`scope=med|classic`）。**板块切换会换会话、换标题、换绑定库；不是只换皮肤。**
@@ -745,7 +745,7 @@ effective_fields(): 逐字段
 |---|---|---|
 | F3.1 上下文装填 | ✅ | 按相关度排序 + `context_token_budget` 裁剪，记录 used/dropped（§5.2） |
 | F3.2 强制引用 | ✅ | 编号可点击回查原文；`cite.verify` 算覆盖率与越界编号（§5.3，形式指标） |
-| F3.3 拒答机制 | ⚠️ | 双条件（绝对阈值 + 分布区分度）。**只有 kb2 有标定**（现行 `0.514 / AUC 1.0 / 52 组`，§5.6）；kb3/kb4 用出厂 0.35。且**分数阈值分不开「相似但无答案」**（§5.6 方法边界） |
+| F3.3 拒答机制 | ⚠️ | 双条件（绝对阈值 + 分布区分度）。**只有 kb2 有标定**（现行 `0.514 / AUC 1.0 / 52 组`，§5.6）；kb 3（古籍）用出厂 0.35。且**分数阈值分不开「相似但无答案」**（§5.6 方法边界） |
 | F3.4 流式输出 | ✅ | SSE，progress/meta/delta/done/error 五类事件，检索阶段先推进度、再推 citations 骨架 |
 | F3.5 后端可配置 | ✅ | 任意 OpenAI 兼容 provider（`siliconflow` / `local` / `deepseek`），前端下拉切换，密钥 DPAPI |
 | F3.6 生成参数可调 | ✅ | `temperature` / `max_tokens` / `context_token_budget` / prompt 覆盖层，temperature 默认 0.3 |

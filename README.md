@@ -42,7 +42,7 @@ python scripts/setup.py --start
 | 版本 | `0.1.0` | `pyproject.toml`，包名 `knowtune`，入口 `knowtune = knowtune.cli:main` |
 | Python | ≥ 3.11 | `pyproject.toml` 的 `requires-python` |
 | 端口 | 后台管理台 `8013` / 前台问答站 `8800` | 本文与 RUNBOOK 统一口径；`cli.py` 的 `serve` 默认 `--port 8000`，实际部署用 `--port 8013` |
-| 数据 | 2 个知识库、48 篇文档全部 `ready`、713 个 chunk、713 条 512 维向量 | 实测 `data/library.db`，2026-11-29 采集（26 篇维医指南 + 20 篇现代医学参考 + 2 篇说明） |
+| 数据 | 3 个知识库（1 个空）、57 篇文档全部 `ready`、984 个 chunk、984 条 512 维向量 | 实测 `data/library.db`，2026-11-29 采集（kb2：26 篇维医指南 + 20 篇现代医学参考 + 2 篇说明；kb3：9 篇《回回药方》残卷与维医经典参考） |
 | 许可 | MIT | `LICENSE` + `pyproject.toml` |
 
 事实卡里的端口、库数、文档数都是当前跑起来的服务的实测值，不是设计目标。换一台机器、换一批语料，这些数字会变。
@@ -417,7 +417,7 @@ knowtune serve [--port 8013]           # 启动 Web UI
 
 ### B. 资产与标定边界：换语料或换模型就失效
 
-1. **只有 kb 2 有按库标定；kb 3（临床药理）、kb 4（古籍）用出厂 `min_score=0.35`。** 现行生效文件只有 `data/calibration/kb_2.json`：`calibrated_at=2026-11-06T09:01:29Z`、`method=real-questions`、52 组样本、拒答侧 `AUC=1.0` / `min_score=0.514` / `min_margin=0.0` / `mode=calibrated`；支撑度侧 `AUC=0.992` / `threshold=0.665` / 两侧误判 0.0435 / 69 样本。**最隐蔽的是生效条件**（`config.py:495-510`）：kb_id 非空 + 文件存在 + JSON 可读 + **模型指纹等于 `embedding.model@dim`**。换嵌入模型或维度，标定文件会静默失效并退回 0.35，界面只说「本库尚未标定」。核对命令见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) §5。
+1. **只有 kb 2 有按库标定；kb 3（古籍）用出厂 `min_score=0.35`。** 现行生效文件只有 `data/calibration/kb_2.json`：`calibrated_at=2026-11-06T09:01:29Z`、`method=real-questions`、52 组样本、拒答侧 `AUC=1.0` / `min_score=0.514` / `min_margin=0.0` / `mode=calibrated`；支撑度侧 `AUC=0.992` / `threshold=0.665` / 两侧误判 0.0435 / 69 样本。**最隐蔽的是生效条件**（`config.py:495-510`）：kb_id 非空 + 文件存在 + JSON 可读 + **模型指纹等于 `embedding.model@dim`**。换嵌入模型或维度，标定文件会静默失效并退回 0.35，界面只说「本库尚未标定」。核对命令见 [docs/USER_GUIDE.md](docs/USER_GUIDE.md) §5。
 2. **历史标定已失效。** 2026-10 实现期、以及评测台迁出前（2026-11 前）用过另一套全局/按库口径，其阈值、AUC、留一法样本数、误拒/漏拒率都是历史记录；旧 `data/refusal_calibration.json`（全局格式、`reliable:false`）盘上可能还在，但代码读的是 `data/calibration/kb_<id>.json`，**盘上有文件 ≠ 生效**。现行判据只认上一条的 `kb_2.json` 数值。标定工具 `model-eval/calibrate.py` 已随评测台迁出为独立项目，本仓库不自带，主项目只读 `data/calibration/` 结果。
 3. **融合权重与标定只在维医语料上测过**（两套探针 × 两个种子 × n≈300）。换一批文档，BM25 与向量的强弱关系可能反转。影响：`retrieval.fusion.*` 的最优权重随语料变。现在能怎么办：换语料后重跑再定，不沿用维医数字。
 4. **仓库带骨架与样例语料，不带运行资产内容**：`data/` 与 `tools/llama/` 的目录骨架、模型下载说明、一份示例标定结果 `data/calibration/kb_2.json` 在版本库里，另附两批可直接导入的公开样例语料——`data/uploads/weiyi/`（26 篇维医指南，4.5 MB）与 `data/corpus/现代医学/`（20 篇常见病参考摘要，364 KB）。数据库、本机上传的第三方文档、模型权重、密钥仍被 `.gitignore` 排除——前者含本机问答历史，后几者体积超过 GitHub 单文件 100 MB 上限或涉及第三方版权。clone 后跑 `python scripts/setup.py` 建环境与空库，模型按 [`data/models/README.md`](data/models/README.md) 下，绑库 id 按 [docs/RUNBOOK.md](docs/RUNBOOK.md) 走。受版本控制的是主体代码、文档、配置模板、目录骨架与上述样例语料。
