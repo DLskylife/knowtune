@@ -9,7 +9,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DOCS = [ROOT / "README.md"] + sorted((ROOT / "docs").iterdir())
+DOCS = [ROOT / "README.md"] + sorted(
+    p for p in (ROOT / "docs").iterdir() if p.is_file())
 MD = [p for p in DOCS if p.suffix == ".md"]
 HTML = [p for p in DOCS if p.suffix == ".html"]
 errors: list[str] = []
