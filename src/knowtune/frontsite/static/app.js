@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.59";
+window.SITE_BUILD = "1.7.60";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -1244,10 +1244,17 @@ function citText(c, field) {
   return v;
 }
 
-function sourcesBar(citations) {
+function sourcesBar(citations, rec) {
   if (!citations || !citations.length) return null;
   const det = document.createElement("details");
   det.className = "srcs";
+  // 引用预览不在语言包里预翻（8 条 × 600 字占整包七成字数），
+  // 展开来源面板时才按需补译，翻过就进缓存。
+  det.addEventListener("toggle", () => {
+    if (!det.open || uiLang !== "ug") return;
+    const bot = det.closest(".msg.bot");
+    ensureCitPreview(det, (bot && bot._rec) || rec);
+  });
   const groups = groupCitations(citations);
   const items = groups.map((g) => {
     const first = g.items[0];
@@ -1267,6 +1274,44 @@ function sourcesBar(citations) {
   det.innerHTML = `<summary>${esc(t.srcCount(groups.length))}<span class="caret"></span></summary>
     <ul>${items}</ul>`;
   return det;
+}
+
+/* 展开来源面板时补译预览（只在维语界面）。
+   语言包不预翻预览：那部分字数占整包七成，而翻译吞吐受云端并发上限约束，
+   总字数直接等于用户等待时间。这里按需翻、翻一次进服务端缓存。 */
+async function ensureCitPreview(det, rec) {
+  if (!rec || !rec.cit || det.dataset.loc) return;
+  const need = [];
+  rec.cit.forEach((c, i) => {
+    if (c.preview && !c._u_preview) {
+      need.push({ i, text: String(c.preview).slice(0, 600) });
+    }
+  });
+  if (!need.length) return;
+  det.dataset.loc = "1";
+  try {
+    const r = await fetch("/api/answer/localize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ texts: need.map((x) => x.text) }),
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    (d.translations || []).forEach((v, k) => {
+      if (v) rec.cit[need[k].i]._u_preview = v;
+    });
+    saveChats();
+    const fresh = sourcesBar(rec.cit, rec);
+    if (fresh) {
+      fresh.open = true;
+      det.replaceWith(fresh);
+    }
+  } catch (err) {
+    // 翻不出来就维持中文预览，不打断阅读；下次展开会再试。
+    console.warn("[cit-localize]", err);
+  } finally {
+    delete det.dataset.loc;
+  }
 }
 
 /* 每条回答存两份文本，渲染时按当前语言挑一份：
@@ -1330,7 +1375,7 @@ function decorateBot(bot, el, rec) {
   }
   paintAnswer(bot, el);
 
-  const srcs = sourcesBar(rec.cit || []);
+  const srcs = sourcesBar(rec.cit || [], rec);
   if (srcs) host.appendChild(srcs);
 
   if (rec.loop) {
@@ -1481,7 +1526,7 @@ function relabelBot(bot) {
   const oldSrcs = bot.querySelector(".srcs");
   if (oldSrcs && rec && rec.cit && rec.cit.length) {
     const wasOpen = oldSrcs.open;
-    const fresh = sourcesBar(rec.cit);
+    const fresh = sourcesBar(rec.cit, rec);
     if (fresh) {
       fresh.open = wasOpen;
       oldSrcs.replaceWith(fresh);

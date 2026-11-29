@@ -22,11 +22,11 @@ from typing import Any
 from . import translation_cache
 
 # 翻译模型按行切成小段分别翻，既保住换行结构，也让多条能并发。
-# 维语译文约为中文的 5 倍长（语言特性，非模型失控），实测 100 字块译 542 字、
-# 150 字块译 767 字，单次网关调用 15~20 秒；块太小只会切出更多块、总耗时更长，
-# 块太大（300 字以上）则输出逼近 max_tokens 被截断判废、触发重试风暴。
-# 180 是实测的折中：长正文约 3~5 块，6 路并发 3 轮内完成。
-_CHUNK = 180
+# 维语译文约为中文的 5 倍长（语言特性，非模型失控）。2026-11-29 起翻译调用
+# 统一传 reasoning="none"，max_tokens 3000 全部留给正文（此前推理模型会先
+# 烧掉 400+ 个思考 token，300 字块就逼近上限被截断）。实测 300 字块译出
+# 1232 字、结尾完整，所以从 180 提到 300：块数少四成，语言包更快收敛。
+_CHUNK = 300
 
 # 单次翻译的块数上限：挡的是"一次请求无上限地打云端"这种失控，不是正常用量。
 # 一轮答案的主包 = 正文几块 + 每条引用的标题/小节各一块，8 条引用也就 25 块上下，
@@ -192,7 +192,9 @@ def _translate(clean: list[str], cached: dict[str, str],
                     out = client.complete(
                         [{"role": "system", "content": _SYS},
                          {"role": "user", "content": text}],
-                        temperature=0.1, max_tokens=3000,
+                        # 翻译不需要思考：不关的话 deepseek 每块多烧 400+ 个
+                        # reasoning token，实测 5.1s → 1.7s（3 倍）。
+                        temperature=0.1, max_tokens=3000, reasoning="none",
                     )
                 except Exception as exc:
                     last = f"{type(exc).__name__}: {exc}"[:160]

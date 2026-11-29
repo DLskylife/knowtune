@@ -186,7 +186,9 @@ class ChatEngine:
                         out = client.complete(
                             [{"role": "system", "content": sys_p},
                              {"role": "user", "content": text}],
-                            temperature=0.1, max_tokens=800,
+                            # 翻译是确定性任务，关掉推理模型的思考：
+                            # 不关每块多烧 400+ reasoning token，约 3 倍耗时。
+                            temperature=0.1, max_tokens=800, reasoning="none",
                         )
                     except Exception as exc:
                         last = exc

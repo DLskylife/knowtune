@@ -130,7 +130,8 @@ class OpenAICompatLLM:
         return f"openai-compatible:{self.base_url}"
 
     def complete(self, msgs: list[dict[str, str]], *, temperature: float = 0.2,
-                 max_tokens: int = 320, **_: Any) -> str:
+                 max_tokens: int = 320, reasoning: str | None = None,
+                 **_: Any) -> str:
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -140,6 +141,11 @@ class OpenAICompatLLM:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if reasoning:
+            # 翻译是确定性任务，推理模型的思考只会烧 token 与时间：
+            # 实测同一段话 deepseek 默认 5.1s（490 思考 token），
+            # reasoning_effort=none 后 1.7s。翻译链一律传 none。
+            payload["reasoning_effort"] = reasoning
         try:
             resp = httpx.post(f"{self.base_url}/chat/completions",
                               json=payload, headers=headers,
@@ -269,7 +275,8 @@ class GatewayLLM:
         return ""
 
     def complete(self, msgs: list[dict[str, str]], *, temperature: float = 0.2,
-                 max_tokens: int = 320, **_: Any) -> str:
+                 max_tokens: int = 320, reasoning: str | None = None,
+                 **_: Any) -> str:
         now = time.monotonic()
         if now >= self._down_until:
             headers = {"Content-Type": "application/json"}
@@ -285,6 +292,9 @@ class GatewayLLM:
                 "temperature": temperature,
                 "max_tokens": max_tokens,
             }
+            if reasoning:
+                # 网关是纯转发：这个字段会原样落到上游（百炼认 reasoning_effort）。
+                payload["reasoning_effort"] = reasoning
             try:
                 resp = httpx.post(self.base_url + "/chat/completions",
                                   json=payload, headers=headers,
@@ -350,12 +360,13 @@ class TranslatorChain:
         return out
 
     def complete(self, msgs: list[dict[str, str]], *, temperature: float = 0.2,
-                 max_tokens: int = 320, **_: Any) -> str:
+                 max_tokens: int = 320, reasoning: str | None = None,
+                 **_: Any) -> str:
         last: Exception | None = None
         for client in self.clients:
             try:
                 out = client.complete(msgs, temperature=temperature,
-                                      max_tokens=max_tokens)
+                                      max_tokens=max_tokens, reasoning=reasoning)
             except Exception as exc:          # 一条路不通，换下一条
                 last = exc
                 continue
