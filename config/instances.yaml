@@ -8,11 +8,8 @@ instances:
   answer_mode: translate
   provider: ''
   roles:
-    translate: bailian::deepseek-v4.1-flash
-    generate: bailian::qwen-plus
-    # 切换语言时补另一语言版本用的后端。不写会退回"站点默认后端"（qwen-plus），
-    # 和 translate 不是同一个模型；要跟随 translate 就显式写一样。
-    localize: bailian::deepseek-v4.1-flash
+    translate: aliyun::deepseek-v4.1-flash-1017
+    generate: aliyun::deepseek-v4.1-flash-1017
   title: ''
   subtitle: ''
   welcome: ''
@@ -32,12 +29,12 @@ instances:
       enabled: true
       name: 维医知识问答
       roles:
-        translate: bailian::deepseek-v4.1-flash
+        translate: aliyun::deepseek-v4.1-flash-1017
     classic:
       enabled: true
       name: 古籍知识问答
       roles:
-        translate: bailian::deepseek-v4.1-flash
+        translate: aliyun::deepseek-v4.1-flash-1017
     pv:
       enabled: true
       name: 预问诊

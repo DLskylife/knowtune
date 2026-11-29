@@ -27,7 +27,9 @@ from typing import Any, Iterator
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
+from .. import answer_localize as answer_localize_mod
 from .. import chatctx
 from .. import lang as lang_mod
 from .. import logbus
@@ -37,11 +39,80 @@ from ..generate import cite as cite_mod
 from ..generate import evidence
 from ..generate.prompt import build_context
 from ..ingest.chunker import estimate_tokens
-from ..roles import plan as role_plan, resolve as role_resolve
+from ..roles import plan as role_plan
 from . import instcfg
+from .answer import tidy_answer
+from .copytext import content_lang, fill_copy
+from .routing import provider_for
 from .instcfg import default_copy
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _build_localized_pack(answer: str, draft: str, question: str,
+                          citations: list[dict]) -> dict | None:
+    """把这一轮屏幕上会出现中文的每一处，一次过翻译模型，产出结构化译文包。
+
+    架构：翻译发生在**提问收尾**，不是在用户切语言那一刻。前端拿到答案时
+    译文已经备好落盘，之后切语言只是从本地记录里换文本渲染——零网络、零
+    等待、零状态机。旧架构是切语言时才现翻，撞上网关抖动就永远翻不完，
+    用户看到的就是"按钮亮着维语、内容还是中文"。
+
+    返回 None 表示这一轮没有中文要翻（本来就是维语答案）。字段与前端
+    paintAnswer / questionText / titleText / citText 的取值一一对应：
+      ug  → rec.ug（正文）        dug → 中文草稿的译文（见下）
+      qu  → rec.qu（用户问题）    tu  → chat.tu（会话标题）
+      cit[i].{doc_title,heading_path,preview}
+    """
+    try:
+        is_zh = lambda x: bool(
+            x and str(x).strip() and lang_mod.detect(str(x)) == "zh")
+        title = re.sub(r"\s+", " ", question).strip()[:40]
+
+        # 预览和前端 citText 一样截到 600 字，保证译文盖住显示的全部内容。
+        slots: list[tuple[str, str, str]] = []   # (分组, 键, 原文)
+        if is_zh(answer):
+            slots.append(("main", "ug", answer))
+        # 两段式翻译失败时，前端 done 分支会把屏幕上显示的正文退回中文草稿。
+        # 这时 rec.ug 必须对应草稿而不是 answer，否则切到维语拿到的是另一段
+        # 文字的译文，用户看到"切了语言但内容对不上"。草稿和正文一起翻，
+        # 缓存去重后几乎不增加成本。
+        if draft and draft.strip() and draft != answer and is_zh(draft):
+            slots.append(("main", "dug", draft))
+        if is_zh(question):
+            slots.append(("main", "qu", question.strip()))
+        if is_zh(title):
+            slots.append(("main", "tu", title))
+        for i, c in enumerate(citations):
+            for f in ("doc_title", "heading_path", "preview"):
+                v = c.get(f)
+                if not v:
+                    continue
+                s = str(v)[:600] if f == "preview" else str(v)
+                if is_zh(s):
+                    slots.append((f"cit{i}", f, s))
+        if not slots:
+            return None
+
+        uniq = list(dict.fromkeys(s for _, _, s in slots))
+        res = answer_localize_mod.localize_texts(uniq)
+        trans = dict(zip(uniq, res.get("translations") or []))
+        pack: dict = {"ug": "", "dug": "", "qu": "", "tu": "", "cit": {}}
+        for group, key, src in slots:
+            out = trans.get(src) or ""
+            if not out:
+                continue
+            if group == "main":
+                pack[key] = out
+            else:
+                pack["cit"].setdefault(group, {})[key] = out
+        # 没有任何一条翻成就别推空包——前端收到空包会误以为"翻过了"。
+        if not (pack["ug"] or pack["dug"] or pack["qu"] or pack["tu"]
+                or pack["cit"]):
+            return None
+        return pack
+    except Exception:
+        return None
 
 # 维吾尔语回答时，模型偶尔会偷懒吐中文（资料是中文的）。这句兜底指令放在
 # 用户问题后面再压一次，比只在系统提示里说一次的服从率高得多。
@@ -55,61 +126,6 @@ _LANG_TAIL = {
 _PREFILL = {"ug": "جاۋاب: "}
 
 
-# 中文指令模型有两个几乎改不掉的收尾习惯：正文写完了补一句「总之，……」，
-# 以及开头先交代「根据资料，……资料里没有……」。提示词里写"不要这样"没用，
-# 列了禁词反而会被它原样念出来（负向提示的反效果）。这两处用**确定性**规则收：
-# 只剪纯总结、纯检索报告句，不碰任何带 [n] 的事实句。
-_SUMMARY_OPENERS = (
-    "综上所述", "总之", "总的来说", "总的来看", "总体来说", "总体来看",
-    "概括起来", "概括来说", "简而言之", "综上",
-)
-_REPORT_STARTS = (
-    "根据资料", "资料显示", "资料中提到", "资料中未找到", "资料里没有",
-    "资料并未", "资料主要", "资料未提及", "以上资料", "资料不足以",
-)
-_ID_RE = re.compile(r"\[\d+\]")
-
-
-def tidy_answer(text: str) -> str:
-    """收尾清理：删检索报告句、删末尾总结段。删到没内容时原样退回。"""
-    if not text.strip():
-        return text
-    # ① 报告句：按句拆、保留标点与换行。只删不带编号的短句——带 [n] 的
-    #   句子往往夹着真正的事实，删了会把引用一起丢掉。
-    sentences = re.split(r"(?<=[。！？])", text)
-    kept = [
-        s for s in sentences
-        if not (s.strip() and s.strip().startswith(_REPORT_STARTS)
-                and len(s.strip()) <= 100 and not _ID_RE.search(s))
-    ]
-    out = "".join(kept)
-    if not out.strip():
-        return text
-    # ② 末尾总结段
-    paras = out.split("\n\n")
-    while len(paras) > 1:
-        tail = paras[-1].strip()
-        if len(tail) <= 160 and tail.startswith(_SUMMARY_OPENERS):
-            paras.pop()
-            continue
-        break
-    out = "\n\n".join(paras).rstrip()
-    # 总结句挂在上一段末尾（没有空行）的情形：只认最后 160 字里的那个开头，
-    # 避免把正文中间一句正常的「总之」也切掉。
-    start = max(0, len(out) - 160)
-    last = out[start:]
-    hit = None
-    for opener in _SUMMARY_OPENERS:
-        idx = last.find(opener)
-        # 前面得有正文，且「总之」是另起一句（前面是句末标点 / 引用编号 / 空白）。
-        if idx >= 0 and (idx == 0 or last[:idx].strip()
-                         and last[:idx].rstrip()[-1] in "。！？\n]"):
-            hit = idx if hit is None else min(hit, idx)
-    if hit is not None:
-        out = out[: start + hit].rstrip()
-    return out or text
-
-
 class SiteAsk(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     session_id: str | None = None
@@ -119,19 +135,6 @@ class SiteAsk(BaseModel):
     # 翻译坏了，其实是我们把"用哪种语言回答"交给了模型对提问的语种猜测。
     ui_lang: str = ""
     # 左侧板块：med = 维医问答，classic = 古籍问答。留空 = 整库检索。
-    corpus: str = ""
-
-
-class LocalizeItem(BaseModel):
-    key: str = Field(min_length=1, max_length=64)
-    text: str = Field(min_length=1, max_length=8000)
-    to: str = Field(pattern="^(zh|ug|en)$")
-    src: str = ""
-
-
-class LocalizeReq(BaseModel):
-    items: list[LocalizeItem] = Field(min_length=1, max_length=40)
-    # 板块只影响"用哪个后端翻译"（med/classic 可以各自钉角色），不传就用站点级。
     corpus: str = ""
 
 
@@ -155,66 +158,6 @@ def _draft_messages(bundle, question: str, history: list[dict] | None,
     if tail and msgs:
         msgs[-1] = {**msgs[-1], "content": msgs[-1]["content"] + tail}
     return msgs
-
-
-_COPY_KEYS = ("title", "subtitle", "welcome", "disclaimer")
-
-
-def _content_lang(texts: list[Any], fallback: str = "") -> str:
-    """按**文字内容**判语言，而不是按配置里那个 `lang` 字段。
-
-    配置是手填的，文案也是手填的，两者之间没有任何机制保证一致——实测就
-    撞上过 `lang: zh` 而标题/欢迎语/示例全是维吾尔语、另一套字段反过来是中
-    文的情况。前端拿 `lang` 决定高亮哪颗按钮、拿文案渲染页面，于是"高亮
-    中文、内容是维语"；点一下切换，内容换了、标签没换。这类错配不该靠人去
-    发现，判据只能落在字符集上。
-    """
-    blob = " ".join(str(x) for x in texts if x)
-    got = lang_mod.detect(blob)
-    if got in ("ug", "zh", "en"):
-        return got
-    return fallback if fallback in ("ug", "zh", "en") else ""
-
-
-def _fill_copy(base: dict[str, Any], lang: str) -> dict[str, Any]:
-    """把一套文案补齐到"每种语言都有话说"，并把混进来的别的语言剔掉。
-
-    缺的字段用内置默认值（与目标语言一致的那一份）填。不这样做的话，用户
-    只填了标题、没填欢迎语，切到那套语言就会看到一片空白——比语言不对更糟，
-    因为看起来像页面挂了。
-
-    另一个坑是**字段之间**的语言混填：标题是维语、欢迎语却是中文。整套语言
-    标签只能有一个，留着这种字段就是"标签说维语、正文一半中文"。所以逐字段
-    再判一次，语言对不上的整段丢掉、用该语言的默认值补上——宁可换成一句通用
-    文案，也不要在同一页里掺两种字。
-    """
-    default = default_copy(lang)
-    out: dict[str, Any] = {}
-    for key in _COPY_KEYS:
-        val = str(base.get(key) or "").strip()
-        if val and _content_lang([val], fallback=lang) != lang:
-            val = ""
-        out[key] = val or default.get(key, "")
-    samples = [str(s).strip() for s in (base.get("samples") or []) if str(s).strip()]
-    samples = [s for s in samples if _content_lang([s], fallback=lang) == lang]
-    out["samples"] = samples or default.get("samples", [])
-    return out
-
-
-def _copy_overrides(lang: str) -> dict[str, Any]:
-    """从提示词配置里取这套语言的界面文案（只含被改过的字段）。
-
-    读失败一律当成"没配"：提示词文件被手写坏时，页面顶多显示实例里的旧文案，
-    绝不能因为一句标题读不出来就把整个站点打成 500。
-    """
-    try:
-        from .. import promptcfg
-
-        return promptcfg.copy_texts(lang)
-    except Exception as exc:  # noqa: BLE001 - 兜底必须吞掉任何读取失败
-        logbus.note(f"读取界面文案失败（{lang}），改用实例配置："
-                    f"{type(exc).__name__}: {exc}", level="ERROR", source="sites")
-        return {}
 
 
 def _split_for_translate(text: str, limit: int = 300) -> list[str]:
@@ -243,143 +186,88 @@ def _split_for_translate(text: str, limit: int = 300) -> list[str]:
     return [p for p in out if p.strip()]
 
 
-_LANG_NAME = {"zh": "中文", "ug": "维吾尔语", "en": "英语"}
+def _pack_for_parallel(text: str, limit: int = 240) -> list[str]:
+    """把草稿切成"每段不超过 limit 字"的若干段，尽量少切。
 
+    `_split_for_translate` 是给串行兜底用的，它按换行先切，一段 80 字的
+    小段落也单独成段——并发时这直接把段数抬到 6 个以上，4 路要跑两轮，
+    等于白等一轮。这里改成先按句末标点拆散、再贪心填满：700 字的草稿
+    得到 3 段而不是 6 段，一轮并发就翻完。
 
-def _missing_marks(src: str, out: str) -> list[str]:
-    """译文里漏掉了哪些 [n]。漏编号就是漏了"这句话出自哪一块"。"""
-    want = re.findall(r"\[\d+\]", src or "")
-    if not want:
-        return []
-    got = set(re.findall(r"\[\d+\]", out or ""))
-    return [m for m in want if m not in got]
-
-
-def _append_marks(text: str, marks: list[str]) -> str:
-    """把重试后仍丢掉的编号补在段尾。
-
-    位置不完美，但比整段退回中文或断掉引用牌好：前端按 [n] 生成可点的角标，
-    少了这个编号，这句话就没有出处可查。
+    段内必须**保留换行**。早先这里用 `buf += p` 直接拼，把 `### 小标题`、
+    `- 要点` 和上一句粘成一行：模型收到的原文已经没有结构，译文自然也
+    没有结构，界面上就是"### 四类特点- 干热气质：……"糊成一整段。
+    现在按行成单元、段内用换行连接；只有同一行里被句末标点切开的碎片
+    才直接相连（那是同一句话的续写）。
     """
-    if not marks:
-        return text
-    return text.rstrip() + "".join(marks)
-
-
-def _translate_chunk(part: str, src_name: str, dst_name: str, dst: str,
-                     provider: str, llm: Any) -> tuple[str, str | None]:
-    """翻一小段。两次尝试：第一次常规约束，第二次换成更硬的约束。"""
-    # 维语比中文长得多（实测 612 字中文 → 3103 字维语，约 5 倍），而且阿拉伯字母
-    # 在 tokenizer 里更费 token；按 12 倍留量，否则小段也会截在半句话上。
-    budget = min(8192, max(2048, len(part) * 12))
-    sys_text = (
-        f"你是翻译器。把{src_name}翻译成{dst_name}。要求：只输出译文；"
-        "保留 [1]、[2] 这类来源编号原样不动；"
-        "不要复述，不要解释，不要加引号。"
-    )
-    last_err: str | None = None
-    for _attempt in range(2):
-        msgs = [{"role": "system", "content": sys_text},
-                {"role": "user", "content": part}]
-        try:
-            out = (llm.complete(
-                msgs, provider=provider, temperature=0.2,
-                max_tokens=budget, reasoning="none",
-            ).text or "").strip()
-        except Exception as exc:  # noqa: BLE001 - 翻译失败不能拖垮整次语言切换
-            out, last_err = "", f"{type(exc).__name__}: {exc}"
+    units: list[str] = []
+    for line in (text or "").split("\n"):
+        line = line.strip()
+        if not line:
             continue
-        # 译文里必须真的出现目标语言的字符。模型偶尔会把原文抄回来，那种
-        # "译文"贴上去比不翻更误导。
-        if out and lang_mod.detect(out) == dst:
-            missing = _missing_marks(part, out)
-            if not missing:
-                return out, None
-            # 编号缺了就地补，不再重试：重试一次要再等 7-8 秒，而补编号只是
-            # 位置略偏，引用牌照样能点开。时间要花在"翻出来"上，不是"排版完美"。
-            return _append_marks(out, missing), None
-        last_err = "译文语言不符" if out else "翻译返回空内容"
-        sys_text = (
-            f"把下面这段{src_name}翻译成{dst_name}，只输出{dst_name}译文；"
-            f"保留 [1] 这类编号；不要重复原文，不要解释。"
-        )
-    return "", last_err
+        if len(line) <= limit:
+            units.append(line)
+            continue
+        buf = ""
+        for ch in line:
+            buf += ch
+            if len(buf) >= limit and ch in "。！？；.!?;":
+                units.append(buf)
+                buf = ""
+        if buf.strip():
+            units.append(buf)
 
-
-def _translate_passage(text: str, src: str, dst: str,
-                       provider: str, llm: Any) -> tuple[str, str | None]:
-    """把一段已有问答文本译成目标语言：按段翻译，段败留原文。
-
-    这和 `lang.translate_query` 是两条路：那条只取第一行、做回声清理，服务的是
-    「短问句 → 检索词」；答案带换行、带 [1] 引用编号，必须按原文结构翻。
-
-    分段而不是整段一次翻：整段 700+ 字一次请求实测会撞 60 秒读超时（745 字
-    zh→ug 直接 ReadTimeout）。切到 120 字、4 路并发，每段单独计时，坏一段
-    不连累全篇。
-
-    整段全失败返回 `("", 原因)`，由调用方保留原文并打语言标记；把原文当译文
-    塞回去会让"翻译没生效"和"这段本来就是中文"长得一模一样。
-    """
-    text = (text or "").strip()
-    if not text:
-        return "", None
-    src = src or lang_mod.detect(text)
-    if src == dst:
-        return text, None
-    src_name = _LANG_NAME.get(src, src)
-    dst_name = _LANG_NAME.get(dst, dst)
-    parts = _split_for_translate(text, limit=120) or [text]
-    # 段与段互不依赖，但串行翻一段 120 字要十几秒，长答案会等到分钟级。
-    # 并发 4 路：再高容易撞云端限流，结果顺序由 map 保证。
-    if len(parts) == 1:
-        results = [_translate_chunk(parts[0], src_name, dst_name, dst, provider, llm)]
-    else:
-        with ThreadPoolExecutor(max_workers=min(4, len(parts))) as pool:
-            results = list(pool.map(
-                lambda p: _translate_chunk(p, src_name, dst_name, dst, provider, llm),
-                parts,
-            ))
-    outs: list[str] = []
-    last_err: str | None = None
-    failed = 0
-    for part, (piece, err) in zip(parts, results):
-        if piece:
-            outs.append(piece)
+    segs: list[str] = []
+    buf = ""
+    for unit in units:
+        cand = unit if not buf else buf + "\n" + unit
+        if buf and len(cand) > limit:
+            segs.append(buf)
+            buf = unit
         else:
-            outs.append(part)      # 这一段没翻成：先显示原文，整篇仍按部分失败记
-            last_err = err
-            failed += 1
-    if failed and failed == len(parts):
-        return "", last_err
-    out = "\n".join(outs).strip()
-    if not out:
-        return "", last_err or "翻译返回空内容"
-    # 部分成功仍旧可用：全部丢弃会让用户看到"切了语言但这段没变"，而实际上
-    # 大部分已经翻了。前端只要求 text 非空。
-    return out, (last_err if failed else None)
+            buf = cand
+    if buf.strip():
+        segs.append(buf)
+    return segs
 
 
-def provider_for(role: str, *, spec: Any, kb_cfg: Any, cfg: Any,
-                 section_roles: dict[str, str] | None = None) -> str:
-    """这个站点在这个知识库上，某个角色实际会用哪个后端。
+def _translate_parallel(llm: Any, sys_msg: dict, segs: list[str], provider: str,
+                        workers: int = 6) -> list[str]:
+    """分段并发翻译，按原文顺序返回；某段没译出就退回该段原文。
 
-    问答请求和启动自检**必须走同一条链**。自检以前直接拿 `spec.provider`
-    （多数站点是空串）去发请求，于是掉到全局默认；全局默认可以是空的，
-    结果就是：站点答得好好的，卡片上却写着"自检没跑通：未知 provider"。
-    那不是模型不会维吾尔语，是我们拿一个不存在的后端去问了它。
+    为什么不再整段流式：整段发出去时，译文要等模型把整篇都吐完才算完，
+    而"吐完"的耗时随字数线性增长——siliconflow 的 MT 模型翻 400 字实测
+    52 秒。切成 240 字一段、开 4 路并发，同一篇 17 秒就翻完（2026-11-22
+    实测，各段 9.4/15.9/16.7s）。分段之间互不相干，没有跨段指代需要
+    统一，切开的代价只是每段开头少一点上下文，比 52 秒的等待划算得多。
 
-    `section_roles` 是板块级覆盖（med/classic 各自可钉后端），比站点 roles
-    更具体，解析时排最前。
+    仍然按顺序取结果（`futs` 按 segs 原序排列），所以拼接顺序永远正确；
+    只是第一段没回来之前不会有字，这一点和串行一样。
     """
-    return role_resolve(
-        role,
-        instance_roles=getattr(spec, "roles", {}) or {},
-        global_roles=getattr(cfg.generation, "roles", {}) or {},
-        instance_provider=getattr(spec, "provider", "") or "",
-        default_provider=getattr(kb_cfg.generation, "provider", "") or "",
-        known=getattr(cfg.generation, "providers", {}) or {},
-        section_roles=section_roles or {},
-    )
+    if not segs:
+        return []
+    with ThreadPoolExecutor(max_workers=min(workers, len(segs))) as ex:
+        futs = [
+            ex.submit(
+                lambda s=seg: (llm.complete(
+                    [sys_msg, {"role": "user", "content": s}],
+                    provider=provider, temperature=0.2,
+                    max_tokens=min(4096, max(1200, len(s) * 12)),
+                    reasoning="none",
+                ).text or "").strip()
+            )
+            for seg in segs
+        ]
+        out: list[str] = []
+        for seg, fut in zip(segs, futs):
+            try:
+                txt = fut.result()
+            except Exception:
+                txt = ""
+            # 判"译出来了"用语言检测而不是"非空"：模型完全可能把中文原样
+            # 吐回来，那也是非空的。与串行兜底同一口径。
+            out.append(txt if txt and lang_mod.detect(txt) != "zh" else seg)
+        return out
 
 
 def build_site(spec, state: Any) -> FastAPI:
@@ -565,10 +453,7 @@ def build_site(spec, state: Any) -> FastAPI:
 
     @app.get("/")
     def index() -> FileResponse:
-        # 页面骨架不许缓存：它里面写着 app.js?v=<构建号>，缓存住就等于把旧
-        # 前端钉死在浏览器里，后端升级后用户怎么刷新都拿不到新逻辑。
-        return FileResponse(_static("index.html"),
-                            headers={"Cache-Control": "no-store"})
+        return FileResponse(_static("index.html"))
 
     @app.get("/app.js")
     def js() -> FileResponse:
@@ -625,25 +510,22 @@ def build_site(spec, state: Any) -> FastAPI:
             "samples": s.samples, "disclaimer": s.disclaimer,
         }
         alt_raw = {k: v for k, v in (s.alt or {}).items() if k != "lang"}
-        # 界面文案的主来源已搬到「提示词配置」（copy_ug / copy_zh）。这里把
-        # 提示词里**配过**的字段合进来，实例里的同名字段退为兼容层：老实例
-        # 没迁移完时照样能显示，迁移过（字段清空）之后完全由提示词决定。
-        main_copy_raw.update(_copy_overrides(str(getattr(s, "lang", "ug") or "ug")))
-        alt_raw.update(_copy_overrides(str((s.alt or {}).get("lang") or "zh")))
+        # 界面文案是前台固定内置值：实例字段若有人写过就沿用，空的由 fill_copy
+        # 按语言用 instcfg.default_copy 补齐。提示词配置不再管文案。
         # 语言标签由内容决定，不由配置里的 lang 决定。详见 _content_lang：
         # 配置和文案都靠人手填，一旦填反，界面上就会出现"高亮中文、正文维语"，
         # 而且点切换只换内容不换高亮——用户完全没有办法自己纠正。
-        main_lang = _content_lang(
+        main_lang = content_lang(
             [main_copy_raw.get("title"), main_copy_raw.get("welcome"),
              main_copy_raw.get("subtitle")], fallback=lang_)
-        alt_lang = _content_lang([alt_raw.get("title"), alt_raw.get("welcome")],
+        alt_lang = content_lang([alt_raw.get("title"), alt_raw.get("welcome")],
                                  fallback=str((s.alt or {}).get("lang") or "").lower())
         # 两套内容判成同一种语言 = 这颗切换按钮点下去什么都不会变。此时把
         # 没填全的那边用内置文案补齐（_fill_copy），保证"点一下就真的换语言"。
         if not alt_lang or alt_lang == main_lang:
             alt_lang = "zh" if main_lang != "zh" else "ug"
-        main_copy = _fill_copy(main_copy_raw, main_lang)
-        alt_copy = _fill_copy(alt_raw, alt_lang)
+        main_copy = fill_copy(main_copy_raw, main_lang)
+        alt_copy = fill_copy(alt_raw, alt_lang)
         # 知识库显示名也是界面文字。库里存的是中文名，切到维语界面还挂着
         # 四个汉字，比按钮文字没翻更显眼——这套名字允许站点单独配。
         main_name = str(getattr(s, "kb_name", "") or "").strip() or kb["name"]
@@ -702,13 +584,7 @@ def build_site(spec, state: Any) -> FastAPI:
                          "mount": "previsit"},
             "roles": role_plan(
                 instance_roles=getattr(s, "roles", {}) or {},
-                global_roles=getattr(state.cfg.generation, "roles", {}) or {},
                 instance_provider=s.provider or "",
-                # 必须用**这个知识库**的有效配置，不能用全局配置：知识库可以
-                # 单独钉一个后端（kb.config_json 的 generation.provider），
-                # 用全局值来算就会"界面显示百炼、实际连本地端口"，页面上一片
-                # 正常、问答全失败，排查时人会先怀疑密钥。
-                default_provider=state.effective_cfg(s.kb_id).generation.provider,
                 known=getattr(state.cfg.generation, "providers", {}) or {},
             ),
             # 每个检索型板块（med/classic）各自解析出的实际后端。板块钉了覆盖
@@ -716,9 +592,7 @@ def build_site(spec, state: Any) -> FastAPI:
             "section_roles": {
                 key: role_plan(
                     instance_roles=getattr(s, "roles", {}) or {},
-                    global_roles=getattr(state.cfg.generation, "roles", {}) or {},
                     instance_provider=s.provider or "",
-                    default_provider=state.effective_cfg(s.kb_id).generation.provider,
                     known=getattr(state.cfg.generation, "providers", {}) or {},
                     section_roles=s.section(key)["roles"],
                 )
@@ -757,7 +631,7 @@ def build_site(spec, state: Any) -> FastAPI:
         # 判断不了。现在右上角是什么语言，答案就是什么语言，这是一条对用户
         # 可见的承诺，不该为了省几秒让位。
         ui_lang = (req.ui_lang or "").strip().lower()
-        site_lang = _content_lang([s.title, s.welcome, s.subtitle], fallback=lang)
+        site_lang = content_lang([s.title, s.welcome, s.subtitle], fallback=lang)
         if ui_lang in ("ug", "zh", "en"):
             answer_lang = ui_lang
         elif q_lang in ("ug", "zh", "en"):
@@ -837,10 +711,13 @@ def build_site(spec, state: Any) -> FastAPI:
             # 命中硬 → 严格照资料答；命中差 → 允许用自身知识，但必须标明哪句是资料。
             ref = result.refusal
             top_score = getattr(ref, "top_score", None) if ref else None
-            # 前台没有"轮数"概念，预算是唯一闸门：超出就从最早一轮整轮丢，
-            # 避免长回答把本轮资料挤成空【资料】段。
+            # 会话历史由前端带过来，两道闸都由 chat.* 配置管：轮数上限
+            # history_turns + 字符预算 history_token_budget。前端 slice(-6)
+            # 只是少传点，真正上限在这里——调配置立刻生效，不用改前端。
             hist = chatctx.trim_history(
-                list(req.history or []), budget=int(kb_cfg.chat.history_token_budget)
+                list(req.history or []),
+                turns=int(kb_cfg.chat.history_turns),
+                budget=int(kb_cfg.chat.history_token_budget),
             )
             grade = evidence.grade_of(
                 top_score,
@@ -929,10 +806,13 @@ def build_site(spec, state: Any) -> FastAPI:
                 for _try in range(2):
                     try:
                         draft = state.llm.complete(
-                            # 0.2 太死：同一个问题连问三次措辞几乎逐字相同，
-                            # 而且容易只把资料里那一两句复述完就收笔。0.35 仍在
-                            # RAG 的稳妥区间，但愿意把上下文补完整。
-                            draft_msgs, provider=gen_provider, temperature=0.35
+                            # 温度取自站点主库配置（后台「站点 → 回答行为」改的
+                            # 就是它）。以前这里写死 0.35，后台那个「温度」旋钮
+                            # 从来没作用到用户真正提问的前台站点上——典型的主次
+                            # 错位：配置摆在测试台，主体网站却用常量。现在网站
+                            # 跟着配置走，默认值（0.3）也是配置里那份，改了即生效。
+                            draft_msgs, provider=gen_provider,
+                            temperature=float(kb_cfg.generation.temperature)
                         ).text or ""
                     except Exception as exc:
                         draft = ""
@@ -951,6 +831,8 @@ def build_site(spec, state: Any) -> FastAPI:
                         {"role": "system", "content": (
                             f"你是翻译器。把中文答案翻译成{dst_label}。"
                             "要求：只输出译文；保留 [1]、[2] 这类来源编号原样不动；"
+                            "保留原文的换行、「### 」小标题和「- 」列表符号，一行对一行，"
+                            "不要把小标题和相邻段落合成一段；"
                             "不要复述问题，不要添加原文没有的内容，不要解释。"),
                          },
                         {"role": "user", "content": draft},
@@ -962,6 +844,24 @@ def build_site(spec, state: Any) -> FastAPI:
                     # 流里一个 content 都不会来——不报错、不抛异常，前端只能
                     # 拿到中文草稿。所以这里是 12 倍 + 兜底 4096，上限 8192。
                     tr_budget = min(8192, max(4096, len(draft) * 12))
+                    # 长草稿走分段并发，短草稿仍走下面的整段流式——两三句的
+                    # 文本开线程池不值，而且整段流式的首字更早。
+                    # 阈值 350 字：低于它的草稿整段翻完通常在 20 秒内，拆开反而
+                    # 让每段都从零开始、失去跨句的语气连贯。
+                    if len(draft) > 350:
+                        segs = _pack_for_parallel(draft, 180)
+                        got_segs = _translate_parallel(
+                            state.llm, tr_msgs[0], segs, tr_provider)
+                        same = sum(1 for g, s in zip(got_segs, segs) if g == s)
+                        joined = "\n\n".join(got_segs)
+                        if joined.strip() and same < len(segs):
+                            # 有一段是原文就说明部分没译出，done 里要如实报，
+                            # 别让界面在"部分中文"的答案上写"已翻译"。
+                            if same:
+                                error = error or "部分段落未译出"
+                            acc = [joined]
+                            yield _sse("delta", {"text": joined})
+                        # 全段都失败时 acc 留空，下面的整段路径会再赌一次。
                     # 翻译整段也可能失败（网络抖动、SSL、限流），而它一旦失败，
                     # 用户拿到的就是一整段中文。一个字都没出时重试一次成本很低；
                     # 已经出了字就不能重来，否则答案会被接成两遍。
@@ -1040,6 +940,11 @@ def build_site(spec, state: Any) -> FastAPI:
                             yield _sse("delta", {"text": one})
                             if ok_segs < len(segs):
                                 error = error or "部分段落未译出"
+                                # 有段落仍是中文，整条就不是"已译成目标语言"。
+                                # 不标出来，前端会把它当成功、照 meta 里的
+                                # answer_lang 记成维语，补译链也跳过这条——
+                                # 用户看到的就是半中半维还挂着「维语作答」。
+                                tr_failed = True
                         if not "".join(acc).strip():
                             # 四招全落空，才把中文草稿交给用户：语言不对，
                             # 也比"什么都没答"强，何况来源还挂在下面。
@@ -1083,6 +988,10 @@ def build_site(spec, state: Any) -> FastAPI:
 
             report = cite_mod.verify(answer, len(bundle.citations))
             citations = [asdict(c) for c in bundle.citations]
+
+            # 译文不再在这里后台预热：改由 done 之后的 localized 事件同步产出
+            # 并一次性推给前端（见下方）。预热与切语言请求撞车抢网关，是
+            # "切了语言却一直翻不完"的老病根，整条路径已退役。
             msg_id = None
             if session_id:
                 msg_id = _save(conn, session_id, req.question, answer, trace_id, citations)
@@ -1108,6 +1017,16 @@ def build_site(spec, state: Any) -> FastAPI:
                 "timings_ms": timings,
             })
 
+            # 答案已经上屏（done 已发出），趁 SSE 流还开着，把所有中文一次
+            # 翻好随 localized 推给前端。前端收到即写进本地会话记录，之后
+            # 切语言纯渲染、不再发任何请求。翻译结果同时落服务端缓存，别的
+            # 设备 / 刷新页面也能命中。失败静默：前端见到缺译文仍会按需补。
+            if answer_lang == "ug" or lang_mod.detect(answer) == "zh":
+                _pack = _build_localized_pack(
+                    answer, draft, req.question, citations)
+                if _pack:
+                    yield _sse("localized", _pack)
+
         def _stream_answer(msgs: list[dict], prov: str, want_lang: str):
             """维吾尔语回答时，用 assistant 前缀把模型往维语上"拽"一把。
 
@@ -1117,15 +1036,20 @@ def build_site(spec, state: Any) -> FastAPI:
 
             不是所有服务端都认末尾的 assistant 消息（OpenAI 官方会忽略，
             个别实现直接 400），所以失败且一个字都还没出时就退回普通调用。
+
+            温度同样取自站点主库配置，和两段式草稿走同一个旋钮——否则用户
+            在「回答行为」里调了温度，切一下产出方式就又失效了。
             """
+            gen_temp = float(kb_cfg.generation.temperature)
             prefill = _PREFILL.get(want_lang)
             if not prefill:
-                yield from state.llm.stream(msgs, provider=prov)
+                yield from state.llm.stream(msgs, provider=prov, temperature=gen_temp)
                 return
             got: list[str] = []
             for attempt in (msgs + [{"role": "assistant", "content": prefill}], msgs):
                 try:
-                    for piece in state.llm.stream(attempt, provider=prov):
+                    for piece in state.llm.stream(attempt, provider=prov,
+                                                  temperature=gen_temp):
                         got.append(piece)
                         yield piece
                     return
@@ -1141,30 +1065,24 @@ def build_site(spec, state: Any) -> FastAPI:
                      "X-Accel-Buffering": "no"},
         )
 
-    @app.post("/api/localize")
-    def localize(req: LocalizeReq) -> dict:
-        """按需补齐"另一种语言"的版本，供界面切换语言时使用。
+    @app.post("/api/answer/localize")
+    async def answer_localize(req: Request) -> JSONResponse:
+        """切语言时给问答答案补译维语版本。同一句话换文本，不重问模型。
 
-        两段式只天然产出「维语答案 + 中文草稿」这一种组合：中文提问走单段式，
-        库里只有中文，切到维语没有东西可显示；提问本身更是两个方向都没存。
-        这里接受一批待译文本，返回各自译文，前端写回本地会话缓存后重画。
+        `localize_texts` 是同步阻塞的（线程池 map 后等云端返回），绝不能在
+        事件循环里直接调：一调就把整个站点卡住，连首页都打不开。之前的
+        "服务假死、117 线程、HTTP 连不上"全是因为这里。丢进线程池，事件
+        循环继续服务其他请求。
         """
-        s = _cur()
-        conn = state.db.conn()
-        scope = str(req.corpus or "").strip().lower()
-        if scope not in ("med", "classic") or not s.section(scope)["enabled"]:
-            scope = ""
-        kb_id = _scope_kb(conn, s, scope)
-        kb_cfg = state.effective_cfg(kb_id)
-        section_roles = s.section(scope)["roles"] if scope in ("med", "classic") else {}
-        # 补译走独立的 localize 角色（没配就退回 translate）：这条路径只影响
-        # 切换语言时的补充视图，允许配一个更快的模型。
-        provider = _provider("localize", kb_cfg, s, section_roles)
-        out: list[dict] = []
-        for it in req.items:
-            text, err = _translate_passage(it.text, it.src, it.to, provider, state.llm)
-            out.append({"key": it.key, "text": text, "error": err})
-        return {"items": out}
+        try:
+            body = await req.json()
+        except Exception:
+            raise HTTPException(400, "请求体不是合法 JSON")
+        texts = body.get("texts") if isinstance(body, dict) else None
+        if not isinstance(texts, list):
+            raise HTTPException(400, "texts 必须是数组")
+        result = await run_in_threadpool(answer_localize_mod.localize_texts, texts)
+        return JSONResponse(result)
 
     @app.post("/api/feedback")
     def feedback(req: SiteFeedback) -> dict:

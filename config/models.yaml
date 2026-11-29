@@ -7,7 +7,6 @@
 # providers:
 #   <名字>:                     小写字母数字，2-24 字符
 #     kind: local | openai      local 表示模型带 .gguf、本机能起
-#     autostart: true           可选；后台启动时自动拉起默认模型
 #     base_url: http://...      OpenAI 兼容地址，末尾到 /v1
 #     model: <默认模型 id>
 #     api_key_env: <变量名>      可选；密钥也可以只放界面里
@@ -26,31 +25,44 @@ deleted: []
 providers:
   siliconflow:
     base_url: https://api.siliconflow.cn/v1
-    model: Qwen/Qwen2.5-7B-Instruct
+    model: tencent/Hunyuan-MT-7B
     kind: openai
     models:
+    - id: moonshotai/Kimi-K2.7-Code
+      alias: ''
     - id: Qwen/Qwen2.5-7B-Instruct
       alias: ''
+    - id: tencent/Hunyuan-MT-7B
+      alias: ''
   local:
-    base_url: http://127.0.0.1:8097/v1
-    model: Qwen2.5-7B-Instruct-Q4_K_M
+    base_url: http://127.0.0.1:8101/v1
+    model: Qwen2.5-7B-Doctor-Q4_K_M
     kind: local
-    autostart: true
     models:
     - id: Qwen2.5-7B-Instruct-Q4_K_M
       alias: ''
       context: 4096
       path: data/models/Qwen2.5-7B-Instruct-Q4_K_M.gguf
       port: 8097
-  local3b:
-    base_url: http://127.0.0.1:8098/v1
-    model: Qwen-3b-doctor-weiyi-light-Q4_K_M
-    kind: local
-    models:
     - id: Qwen-3b-doctor-weiyi-light-Q4_K_M
       alias: ''
       context: 4096
       path: data/models/Qwen-3b-doctor-weiyi-light-Q4_K_M.gguf
+      port: 8099
+    - id: Hy-MT2-1.8B-Q4_K_M
+      alias: ''
+      context: 4096
+      path: data/models/Hy-MT2-1.8B-Q4_K_M.gguf
+      port: 8100
+    - id: Qwen2.5-7B-Doctor-Q4_K_M
+      alias: ''
+      context: 4096
+      path: data/models/Qwen2.5-7B-Doctor-Q4_K_M.gguf
+      port: 8101
+    - id: Qwen-7b-MedQA-Q4_K_M
+      alias: ''
+      context: 4096
+      path: data/models/Qwen-7b-MedQA-Q4_K_M.gguf
       port: 8098
   deepseek:
     base_url: https://api.deepseek.com
@@ -59,7 +71,12 @@ providers:
     models:
     - id: deepseek-flash
       alias: ''
-  bailian:
+  aliyun:
     base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-    model: qwen-plus
+    model: deepseek-v4.1-flash-1017
     kind: openai
+    models:
+    - id: deepseek-v4.1-flash-1017
+      alias: ''
+    - id: MiniMax/MiniMax-M3.1-Flash
+      alias: ''

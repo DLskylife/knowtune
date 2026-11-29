@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import time
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from ... import services as services_mod
+from ... import localmodels, services as services_mod
 from ... import settings as settings_mod
 from ...config import Config, calibration_of, calibration_path, refusal_mode
 from ...dashboard import build as build_dashboard
@@ -117,24 +119,16 @@ def status(kb_id: int | None = None) -> dict:
         },
         "vectors": state.vectors.stats,
         "providers": {
-            "active": cfg.generation.provider,
             "available": {
                 name: {"model": p.model, "base_url": p.base_url}
                 for name, p in cfg.generation.providers.items()
             },
         },
-        # 库参数里写的后端名可能压根不存在（参数面板允许先填名字、后加端点）。
-        # 那一步不会报错，报错发生在用户提问的那一刻——所以这里提前说出来。
+        # 项目没有全局固定后端：这里只报"注册了哪些后端"，界面据此显示数量。
+        # 具体用谁由站点/请求自己指定，不在这里挑一个当"当前"。
         "generation": {
-            "provider": cfg.generation.provider,
-            "configured": bool(cfg.generation.provider)
-            and cfg.generation.provider in cfg.generation.providers,
             "known": sorted(cfg.generation.providers),
-            # 库参数里没填后端名时跟随全局。界面要说清这一点，否则用户看到一个
-            # 自己没选过的名字会以为串库了；反过来，空字段也不该亮红点说"未选择"。
-            "follows_global": bool(kb_id) and not str(
-                (state.overrides(kb_id) or {}).get("generation.provider") or ""
-            ).strip(),
+            "count": len(cfg.generation.providers),
         },
         "rerank": {
             "enabled": cfg.retrieval.rerank.enabled,
@@ -201,6 +195,97 @@ def dashboard(request: Request) -> dict:
     )
 
 
+@router.get("/api/system/resources")
+def system_resources() -> dict:
+    """模型页顶上那块「系统资源」：CPU / 内存 / 磁盘 / 显存。
+
+    只读，不发网络请求。psutil 不是硬依赖（localmodels 里也是可选路径），
+    拿不到就逐项返回 null + 一句 error，前端画成破折号，不能让整页 500。
+     GPU 直接复用 localmodels.devices()——它已经缓存了 60 秒，一次
+     `--list-devices` 子进程不该在 5 秒轮询里反复起。
+    """
+    data: dict[str, Any] = {
+        "at": time.time(),
+        "platform": os.name,
+        "cpu": {"percent": None, "logical": None, "physical": None},
+        "memory": {"total_mb": None, "used_mb": None, "available_mb": None, "percent": None},
+        "disk": {"path": "", "total_gb": None, "used_gb": None, "free_gb": None, "percent": None},
+        "gpu": {"devices": [], "error": None},
+        "process": {"rss_mb": None},
+        "error": None,
+    }
+    try:
+        import psutil
+    except ImportError:
+        data["error"] = "psutil 未安装，资源读数不可用"
+        data["gpu"]["error"] = "未取到"
+        return data
+
+    try:
+        # interval=0.1 是主动采样窗口：interval=None 的第一次调用恒返回 0.0，
+        # 面板会显示一个假的"CPU 没在干活"。100ms 跑在线程池里，不堵首屏。
+        data["cpu"] = {
+            "percent": round(psutil.cpu_percent(interval=0.1), 1),
+            "logical": psutil.cpu_count(logical=True),
+            "physical": psutil.cpu_count(logical=False),
+        }
+        vm = psutil.virtual_memory()
+        data["memory"] = {
+            "total_mb": round(vm.total / 1048576, 1),
+            "used_mb": round(vm.used / 1048576, 1),
+            "available_mb": round(vm.available / 1048576, 1),
+            "percent": vm.percent,
+        }
+        root = Path(__file__).resolve().parents[4]
+        try:
+            du = psutil.disk_usage(str(root))
+            data["disk"] = {
+                "path": str(root),
+                "total_gb": round(du.total / 1073741824, 1),
+                "used_gb": round(du.used / 1073741824, 1),
+                "free_gb": round(du.free / 1073741824, 1),
+                "percent": round(du.percent, 1),
+            }
+        except OSError as exc:
+            data["disk"]["path"] = str(root)
+            data["disk"]["error"] = str(exc)
+        data["process"] = {
+            "rss_mb": round(psutil.Process(os.getpid()).memory_info().rss / 1048576, 1),
+        }
+    except Exception as exc:  # 单个平台取不到某项，不该把整块面板打死
+        data["error"] = f"部分资源读取失败：{exc}"
+
+    try:
+        gpus = []
+        for dev in localmodels.devices():
+            total = dev.get("total_mb") or 0
+            free = dev.get("free_mb") or 0
+            used = max(0, total - free)
+            gpus.append({
+                "id": dev.get("id", ""),
+                "name": dev.get("name", "GPU"),
+                "total_mb": total,
+                "free_mb": free,
+                "used_mb": used,
+                "percent": round(used / total * 100, 1) if total else None,
+            })
+        data["gpu"]["devices"] = gpus
+    except Exception as exc:
+        data["gpu"]["error"] = str(exc)
+    return data
+
+
+class AnswerLocalizeIn(BaseModel):
+    texts: list[str] = Field(default_factory=list)
+
+
+@router.post("/api/answer/localize")
+def answer_localize(req: AnswerLocalizeIn) -> dict:
+    """问答板块的中文答案补译成维语。实现与前台站点共用 `answer_localize`。"""
+    from ...answer_localize import localize_texts
+    return localize_texts(req.texts)
+
+
 @router.get("/api/settings")
 def get_settings() -> dict:
     return settings_mod.snapshot(state.cfg)
@@ -259,6 +344,14 @@ def reload_settings() -> dict:
     result = settings_mod.reload_from_disk(state.cfg)
     state.invalidate_kb_cfg()
     services_mod.invalidate()
+    # 精排的截断长度、模型名都是**构造参数**，只改 cfg 不重建模型等于没改——
+    # 界面上把 384 改成 128、点重载，实际还在按 384 跑几秒。这里顺手丢掉实例，
+    # 下一次提问按新参数重建（重建约 1-2s，比"改了不生效"可接受得多）。
+    if "retrieval.rerank.max_length" in result["reloaded"] or (
+        "retrieval.rerank.model" in result["reloaded"]
+    ):
+        state.reranker.reset()
+        result["reranker_reset"] = True
     result["message"] = (
         f"已从磁盘重读，{len(result['reloaded'])} 项变化"
         if result["reloaded"] else "磁盘配置与内存一致"

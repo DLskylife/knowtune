@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.42";
+window.SITE_BUILD = "1.7.59";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -39,11 +39,13 @@ const LANG_LABEL = {
 
 const T = {
   ug: {
-    searching: "ئىزدەۋاتىدۇ…",
+    searching: "ئىزدەش ۋە رەتلەش…",
     thinking: "جاۋاب يېزىلىۋاتىدۇ…",
     translated: "سوئالىڭىز خەنزۇچىغا تەرجىمە قىلىنىپ ئىزدەلدى",
     drafting: "جاۋاب تەييارلىنىۋاتىدۇ…",
     translating: "ئۇيغۇرچىغا تەرجىمە قىلىنىۋاتىدۇ…",
+    // 整页语言一起换：译文没备齐时挂这条，绝不让用户看到"翻了一半"的撕裂画面。
+    switching: "پۈتۈن بەت تىلى ئالماشتۇرۇلۇۋاتىدۇ…",
     notFound: "بىلىم ئامبىرىدا مۇناسىۋەتلىك ئاساس تېپىلمىدى.",
     error: "خاتالىق يۈز بەردى",
     sources: "مەنبە",
@@ -56,6 +58,7 @@ const T = {
     fbMarked: "رەھمەت",
     copied: "كۆچۈرۈلدى",
     took: (s) => `${s} سېكۇنت`,
+    split: (r, g) => `ئىزدەش ${r} · يېزىش ${g}`,
     toBottom: "ئاستىغا",
     welHint: "تۆۋەندىكى سوئاللارنى بېسىڭ ياكى سوئالىڭىزنى يېزىڭ.",
     loopCut: "جاۋاب تەكرارلىنىپ كەتكەنلىكى ئۈچۈن ئۈزۈۋېتىلدى.",
@@ -75,9 +78,12 @@ const T = {
     netErr: "تور ئۇلىنىشى ئۈزۈلدى، قايتا سىناڭ.",
     srvErr: "مۇلازىمەت ۋاقىتلىق ئىشلىمەيۋاتىدۇ.",
     modelErr: "جاۋاب مۇلازىمىتى تېخى ئۇلانمىدى، سەل تۇرۇپ قايتا سىناڭ.",
-    newChat: "يېڭى سۆھبەت",
+    newChat: "يېڭى سۆھبەت باشلاش",
     noChats: "سۆھبەت تارىخى يوق",
     today: "بۈگۈن",
+    week: "7 كۈن ئىچىدە",
+    month: "30 كۈن ئىچىدە",
+    older: "ئىلگىرى",
     earlier: "ئىلگىرى",
     del: "سۆھبەتنى ئۆچۈرۈش",
     delConfirm: "ئۆچۈرەمسىز؟",
@@ -91,6 +97,7 @@ const T = {
     histTitle: "سۆھبەتلەر",
     navEmpty: "يوق",
     classicSub: "پەقەت قەدىمكى كىتابلاردىن ئىزدەيدۇ، ھازىرقى داۋالاش ئۆلچىمىنى ئارىلاشتۇرمايدۇ",
+    classicWelcome: "ياخشىمۇسىز! قەدىمكى كىتابلار ھەققىدە سوئالىڭىزنى يېزىڭ.",
     // 古籍栏的示例问题单独一套：直接把维医那三句搬过来，在古籍库里是必空的。
     classicSamples: [
       "قەدىمكى كىتابلاردا باش ئاغرىقىنى قانداق داۋالايدۇ؟",
@@ -108,6 +115,13 @@ const T = {
     pvThinking: "تەييارلىنىۋاتىدۇ…",
     pvFailed: "ئالدىن سوراش مۇلازىمىتى جاۋاب بەرمىدى، سەل تۇرۇپ قايتا سىناڭ.",
     pvEmpty: "بۇ بۆلەكتە تېخى ماتېرىيال يوق.",
+    // 维语输入面板（输入框右下角那颗键盘键）
+    kbBtn: "ئۇيغۇرچە كىرگۈزۈش",
+    kbTitle: "ئۇيغۇرچە ھەرپ تاختىسى",
+    kbTip: "لاتىنچە يازسىڭىز ئاپتوماتىك ئۇيغۇرچە بولىدۇ، ياكى ھەرپنى بېسىڭ",
+    kbLatPh: "uyghurche tébabiti",
+    kbInsert: "قىستۇرۇش",
+    kbSpace: "بوشلۇق",
     // 资料语言 · 作答语言。不能写死"维语作答"：答案语言现在跟着右上角走，
     // 高亮中文时那句"维语作答"就是当着用户的面撒谎。
     chip: (src, dst) =>
@@ -122,11 +136,12 @@ const T = {
     },
   },
   zh: {
-    searching: "正在检索…",
+    searching: "正在检索与精排…",
     thinking: "正在生成答案…",
     translated: "你的问题已译为中文后检索",
     drafting: "正在组织答案…",
     translating: "正在译为维吾尔语…",
+    switching: "正在整体切换语言…",
     notFound: "知识库中没有找到足够的依据。",
     error: "出错了",
     sources: "来源",
@@ -139,6 +154,7 @@ const T = {
     fbMarked: "已记录",
     copied: "已复制",
     took: (s) => `用时 ${s} 秒`,
+    split: (r, g) => `检索 ${r} · 生成 ${g}`,
     toBottom: "回到底部",
     welHint: "点击下方示例，或直接输入你的问题。",
     loopCut: "答案出现重复，已在此截断。",
@@ -154,9 +170,12 @@ const T = {
     netErr: "网络连接中断，请重试。",
     srvErr: "服务暂时不可用。",
     modelErr: "答案服务还没连上，稍后再试。",
-    newChat: "新对话",
+    newChat: "开启新对话",
     noChats: "还没有对话",
     today: "今天",
+    week: "7 天内",
+    month: "30 天内",
+    older: "更早",
     earlier: "更早",
     del: "删除这条对话",
     delConfirm: "确认删除",
@@ -168,6 +187,7 @@ const T = {
     histTitle: "对话",
     navEmpty: "未导入",
     classicSub: "只检索古籍，不混入现代诊疗规范",
+    classicWelcome: "你好！请输入关于古籍的问题。",
     classicSamples: [
       "古籍里头疼怎么治？",
       "古籍里发热怎么处理？",
@@ -182,37 +202,53 @@ const T = {
     pvThinking: "正在整理…",
     pvFailed: "预问诊服务没有响应，稍后再试。",
     pvEmpty: "这一栏还没有资料，请先在后台导入文档。",
+    // 维语输入面板（输入框右下角那颗键盘键）
+    kbBtn: "维语输入",
+    kbTitle: "维吾尔语输入",
+    kbTip: "会拼音就会用：敲 uyghurche 得到 ئۇيغۇرچە；也可以直接点字母",
+    kbLatPh: "uyghurche tébabiti",
+    kbInsert: "插入",
+    kbSpace: "空格",
     chip: (src, dst) =>
       `${LANG_LABEL.zh[src] || src}资料 · ${LANG_LABEL.zh[dst] || dst}作答`,
     stamp: (lang) => `${LANG_LABEL.zh[lang] || lang}作答`,
     ev: { high: "依据资料", mid: "资料为主", low: "资料不足 · 含通用知识" },
   },
   en: {
-    searching: "Searching…", thinking: "Writing answer…",
+    searching: "Searching & reranking…", thinking: "Writing answer…",
     translated: "Your question was translated before search",
     drafting: "Organizing the answer…", translating: "Translating into Uyghur…",
+    switching: "Switching the whole page language…",
     notFound: "Not enough evidence in the knowledge base.",
     error: "Error", sources: "Sources", srcCount: (n) => `${n} sources`,
     stop: "Stop", send: "Send", copy: "Copy", copied: "Copied",
     fbUp: "Helpful", fbDown: "Not useful", fbMarked: "Thanks",
-    took: (s) => `${s}s`, toBottom: "Latest",
+    took: (s) => `${s}s`, split: (r, g) => `retrieve ${r} · generate ${g}`, toBottom: "Latest",
     welHint: "Pick a sample below, or type your own question.",
     docs: "docs", chunks: "chunks",
     stat: (d, c) => `${d} docs · ${c} chunks`,
     docUnit: "docs",
     pvTag: "no search",
     pvMeta: "Symptom intake",
+    kbBtn: "Uyghur input",
+    kbTitle: "Uyghur keyboard",
+    kbTip: "Type Latin — uyghurche becomes ئۇيغۇرچە — or tap the letters",
+    kbLatPh: "uyghurche tébabiti",
+    kbInsert: "Insert",
+    kbSpace: "space",
     classicName: "Classic texts",
     netErr: "Connection lost. Please retry.",
     srvErr: "Service temporarily unavailable.",
     modelErr: "The answer service is not connected yet. Please retry shortly.",
     newChat: "New chat", noChats: "No conversations yet",
-    today: "Today", earlier: "Earlier",
+    today: "Today", week: "Last 7 days", month: "Last 30 days", older: "Earlier",
+    earlier: "Earlier",
     del: "Delete this chat", delConfirm: "Delete",
     navMed: "Uyghur medicine", navClassic: "Classics", navPv: "Pre-visit",
     classicTitle: "Classics Q&A", pvTitle: "Pre-visit",
     histTitle: "Chats", navEmpty: "none",
     classicSub: "Classical texts only — no modern guidelines",
+    classicWelcome: "Hi! Ask about the classics.",
     classicSamples: [
       "How do the classics treat headache?",
       "How do the classics handle fever?",
@@ -288,7 +324,7 @@ const MAX_CHATS = 30;
 const MAX_ANSWER = 12000;
 
 let chats = loadChats();
-// 由 bindSession(view) 在启动和切板块时赋值：没有"全站当前会话"这回事了。
+// 启动时由 bindSession(view) 赋值，切板块时重置为空会话：没有"全站当前会话"这回事了。
 let sessionId = null;
 
 function loadChats() {
@@ -308,6 +344,9 @@ function saveChats() {
       // c: 这条对话属于哪一栏（med / classic）。老存档没有这个字段，
       // 读的时候按 med 处理——它们确实都是维医问答时代留下的。
       id: c.id, title: c.title, at: c.at, c: c.c || "med",
+      // 会话级译文必须一起存：消息用 {...m} 全保留，曾经漏掉这两格，
+      // 结果标题当场翻成维语、一刷新就退回中文。
+      tu: c.tu || "", tzh: c.tzh || "",
       msgs: c.msgs.map((m) => ({ ...m, a: String(m.a || "").slice(0, MAX_ANSWER) })),
     }));
     localStorage.setItem(CHAT_KEY, JSON.stringify(slim));
@@ -439,7 +478,7 @@ let delTimer = null;
 
 function sessRow(c) {
   const on = c.id === sessionId ? " on" : "";
-  const label = esc(c.title || t.newChat);
+  const label = esc(titleText(c) || t.newChat);
   return `<div class="sess-row${on}" data-id="${esc(c.id)}">`
     + `<button type="button" class="sess" data-id="${esc(c.id)}" dir="auto">${label}</button>`
     + `<button type="button" class="sess-del" data-del="${esc(c.id)}" tabindex="-1"`
@@ -462,10 +501,13 @@ function renderSessions() {
     box.innerHTML = `<p class="side-empty">${esc(t.noChats)}</p>`;
     return;
   }
-  const today = new Date().toDateString();
-  const groups = [[t.today, []], [t.earlier, []]];
+  // 按"多久以前"分组，而不是"是不是今天"：用户记得的是"上周问过"，
+  // 不是"那天是不是今天"。三档和参考界面一致，多出的旧对话落进「更早」。
+  const DAY = 86400000;
+  const groups = [[t.week || t.today, []], [t.month || t.earlier, []], [t.older || t.earlier, []]];
   mine.forEach((c) => {
-    groups[new Date(c.at).toDateString() === today ? 0 : 1][1].push(c);
+    const age = Date.now() - (c.at || 0);
+    groups[age < 7 * DAY ? 0 : age < 30 * DAY ? 1 : 2][1].push(c);
   });
   box.innerHTML = groups.filter((g) => g[1].length).map(([name, list]) =>
     `<p class="side-group">${esc(name)}</p>` + list.map(sessRow).join("")).join("");
@@ -528,13 +570,11 @@ function renderChat() {
     const u = document.createElement("div");
     u.className = "msg user";
     u.dir = "auto";
-    // 提问也存两套：ql 是原文语言，qa 是另一种语言版本（切换时按需补）。
-    u.dataset.main = m.q || "";
-    u.dataset.lang = m.ql || "";
-    u.dataset.alt = m.qa || "";
-    u.textContent = questionIn(m, uiLang) || m.q;
+    u.textContent = questionText(m);
+    u._rec = m;                       // 补译回来靠它重画这一条
     box.appendChild(u);
     box.appendChild(botCard(m));
+    // 发给模型的历史永远用提问原文：切语言只换屏幕上的字，不改检索语义。
     history.push({ role: "user", content: m.q },
                  { role: "assistant", content: m.a || "" });
   });
@@ -545,6 +585,18 @@ function renderChat() {
   follow = true;
   syncToBottom();
   if (empty) $("chat").scrollTop = 0;
+  // 维语界面下打开一份老会话（升级前生成、没有译文）时才补译一次。
+  // 新会话的译文在提问收尾就随 localized 落盘了，这里空转。
+  if (uiLang === "ug") ensureLegacyTranslation();
+}
+
+/* 切语言 / 补译回来时重画用户气泡。正文由 repaintBots 管，气泡走这里：
+   两条都是"同一句话换文本"，但 DOM 结构不同，硬塞一个循环里只会漏一处。 */
+function repaintUsers() {
+  document.querySelectorAll("#msgs .msg.user").forEach((u) => {
+    const rec = u._rec;
+    if (rec) u.textContent = questionText(rec);
+  });
 }
 
 /* ------------------------------------------------------------ 启动 */
@@ -729,10 +781,157 @@ $("q").addEventListener("keydown", (e) => {
 $("btnNewChat").onclick = () => (view === "pv" ? pvReset() : newSession());
 $("btnSend").onclick = () => (busy ? stop() : send());
 
+/* --------------------------------------------------------- 维语输入
+
+   为什么要有这个：中文 Windows 上**没有**维吾尔语键盘（阿拉伯字母要另装
+   语言包，装完还得记一套跟英文完全不同的键位），手机端用户可能连阿拉伯
+   字母怎么打都不知道。结果就是这个系统的实际使用者——维族患者——打开页面
+   只能点示例。所以给两条不用装任何东西的路：
+
+   1) 拉丁转写（ULY）。会打拼音就会用：uyghurche → ئۇيغۇرچە。
+      ULY 是维吾尔语的官方拉丁转写，规则近似"一个字母一个音"，
+      这里按最长匹配做音译，词首元音自动补 ئ（hamza 座）。
+   2) 字母表。8×4 一格一个字母，点一下插到光标处。触屏和"完全不想学拉丁
+      转写"的人用这条。
+
+   两条路都只往输入框里写字符，不碰请求链路：写完照常回车发送。 */
+
+/* ULY → 阿拉伯字母。双字母先匹配（ng 是一个字母 ڭ，不是 ن+گ）。 */
+const ULY_MAP = {
+  ch: "چ", sh: "ش", gh: "غ", zh: "ژ", ng: "ڭ", kh: "خ",
+  a: "ا", e: "ە", i: "ى", o: "و", u: "ۇ", ö: "ۆ", ü: "ۈ", é: "ې", ë: "ې",
+  b: "ب", p: "پ", t: "ت", j: "ج", x: "خ", d: "د", r: "ر", z: "ز",
+  s: "س", f: "ف", q: "ق", k: "ك", g: "گ", l: "ل", m: "م", n: "ن",
+  h: "ھ", w: "ۋ", y: "ي", "'": "ئ",
+};
+const ULY_VOWELS = new Set(["ا", "ە", "ى", "و", "ۇ", "ۆ", "ۈ", "ې"]);
+const isWordChar = (c) => /[\p{L}\p{N}']/u.test(c);
+
+function ulyToUg(src) {
+  const s = String(src || "").toLowerCase();
+  let out = "";
+  let atWord = true;          // 光标是否在词首（决定要不要补 hamza 座）
+  for (let i = 0; i < s.length;) {
+    const pair = s.slice(i, i + 2);
+    const hit = ULY_MAP[pair];
+    const ch = hit || ULY_MAP[s[i]];
+    if (!ch) {
+      out += s[i];            // 空格、标点、数字原样带过去
+      atWord = !isWordChar(s[i]);
+      i += 1;
+      continue;
+    }
+    i += hit ? 2 : 1;
+    // 词首元音必须站在 ئ 上：ana → ئانا。写成 انا 是拼错的词。
+    if (atWord && ULY_VOWELS.has(ch)) out += "ئ";
+    out += ch;
+    atWord = false;
+  }
+  return out;
+}
+
+const KB_KEYS = [
+  "ا", "ە", "ب", "پ", "ت", "ج", "چ", "خ",
+  "د", "ر", "ز", "ژ", "س", "ش", "غ", "ف",
+  "ق", "ك", "گ", "ڭ", "ل", "م", "ن", "ھ",
+  "و", "ۇ", "ۆ", "ۈ", "ۋ", "ې", "ى", "ي",
+];
+
+/* 插到光标处（不是拼到末尾）：用户可能回头改中间某个词。 */
+function insertAtCaret(text) {
+  const el = $("q");
+  const start = el.selectionStart == null ? el.value.length : el.selectionStart;
+  const end = el.selectionEnd == null ? start : el.selectionEnd;
+  el.value = el.value.slice(0, start) + text + el.value.slice(end);
+  const pos = start + text.length;
+  el.focus();
+  try { el.setSelectionRange(pos, pos); } catch (e) { /* 老浏览器不支持就算了 */ }
+  autosize();
+  syncSend();
+}
+
+function kbRender() {
+  $("kbTitle").textContent = t.kbTitle || "";
+  $("kbTip").textContent = t.kbTip || "";
+  $("kbBtnLabel").textContent = t.kbBtn || "";
+  $("btnKb").title = t.kbTitle || "";
+  $("kbLat").placeholder = t.kbLatPh || "";
+  $("kbIns").textContent = t.kbInsert || "";
+  $("kbSpace").textContent = t.kbSpace || "";
+  const keys = $("kbKeys");
+  keys.innerHTML = KB_KEYS.map((ch) =>
+    `<button class="kb-key" type="button">${esc(ch)}</button>`).join("");
+  keys.querySelectorAll(".kb-key").forEach((btn) => {
+    btn.onclick = () => insertAtCaret(btn.textContent);
+  });
+}
+
+function kbPreview() {
+  const ug = ulyToUg($("kbLat").value.trim());
+  $("kbPrev").textContent = ug;
+  $("kbIns").disabled = !ug;
+  return ug;
+}
+
+function kbCommit() {
+  const ug = kbPreview();
+  if (!ug) return;
+  insertAtCaret(ug);
+  $("kbLat").value = "";
+  kbPreview();
+  $("kbLat").focus();
+}
+
+function kbOpen(on) {
+  const open = on == null ? $("kb").hidden : Boolean(on);
+  $("kb").hidden = !open;
+  $("btnKb").classList.toggle("on", open);
+  $("btnKb").setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) {
+    // 界面是维语时，用户多半真的要打字，直接把光标放进拉丁输入框；
+    // 中文界面下打开这个面板通常是"帮别人输"，同样给焦点更省事。
+    kbPreview();
+    $("kbLat").focus();
+  }
+}
+
+$("btnKb").onclick = () => kbOpen();
+$("kbClose").onclick = () => kbOpen(false);
+$("kbIns").onclick = kbCommit;
+$("kbLat").addEventListener("input", kbPreview);
+$("kbLat").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); kbCommit(); }
+});
+$("kbDel").onclick = () => {
+  const el = $("q");
+  const start = el.selectionStart == null ? el.value.length : el.selectionStart;
+  const end = el.selectionEnd == null ? start : el.selectionEnd;
+  if (start === end) {
+    if (start === 0) return;
+    el.value = el.value.slice(0, start - 1) + el.value.slice(start);
+    el.focus();
+    try { el.setSelectionRange(start - 1, start - 1); } catch (e) { /* 同上 */ }
+  } else {
+    el.value = el.value.slice(0, start) + el.value.slice(end);
+    el.focus();
+    try { el.setSelectionRange(start, start); } catch (e) { /* 同上 */ }
+  }
+  autosize();
+  syncSend();
+};
+/* 空格键（面板底部那颗）：data-ins 里就一个空格，交给同一条插入逻辑 */
+$("kb").querySelectorAll("[data-ins]").forEach((btn) => {
+  if (btn.id === "kbDel") return;
+  btn.addEventListener("click", () => insertAtCaret(btn.dataset.ins));
+});
+
+
 /* Esc：先生成中则停止；否则收起侧栏抽屉 */
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (busy) { e.preventDefault(); stop(); return; }
+  // 维语输入面板开着时，Esc 先收面板——它盖在输入框上方，是最上面那层。
+  if (!$("kb").hidden) { kbOpen(false); return; }
   closeSide();
 });
 
@@ -924,7 +1123,11 @@ function renderRich(text) {
   };
 
   for (const raw of lines) {
-    const line = raw.replace(/\s+$/, "");
+    // 行首的方向控制符要先摘掉再做块级判断：翻译模型经常在维语行首塞一个
+    // RLM（U+200F），于是 "^### " 匹配不上，整行退化成正文——屏幕上就是
+    // 三个井号原样显示、小标题也不加粗。这些字符对行首没有语义，摘掉安全。
+    const line = raw.replace(/\s+$/, "")
+      .replace(/^[\u200e\u200f\u061c\u202a-\u202e\ufeff]+/, "");
     if (!line.trim()) {
       flushPara();
       // 空行**不关闭**列表。模型几乎都按"每条一段"排版，一遇空行就 flush，
@@ -936,7 +1139,10 @@ function renderRich(text) {
     const head = /^(#{1,4})\s+(.*)$/.exec(line);
     if (head) {
       flushPara(); flushList();
-      out.push(`<h4>${inline(head[2])}</h4>`);
+      // 3 级及以内走 h3、4 级走 h4：两者字号一样，语义上分开，
+      // 屏幕阅读器按层级跳读时不会把"分节"和"小节"混成一级。
+      const tag = head[1].length >= 4 ? "h4" : "h3";
+      out.push(`<${tag}>${inline(head[2])}</${tag}>`);
       continue;
     }
 
@@ -998,6 +1204,46 @@ function groupCitations(citations) {
   return [...byDoc.values()];
 }
 
+/* 文档标题取的是文件名，于是出处行读作「普通感冒（现代医学参考）.md」——
+   `.md` / `.pdf` 是给文件系统看的，患者看来源不需要。这里只去扩展名，
+   不改数据：分组仍按原始 doc_title，标题里同名不同格式的两份也不会被合并。 */
+function displayTitle(t) {
+  return (t || "").replace(/\.(md|markdown|pdf|docx?|xlsx?|pptx?|txt|csv)$/i, "");
+}
+
+/* Markdown 文档的 H1 会进 heading_path 的第一段，于是出处行读作
+   「普通感冒（现代医学参考） · 普通感冒（现代医学参考） > 普通感冒的症状」——
+   同一个名字在一行里出现两次。标题已经盖住的那一段就不必再报，只留小节名。
+   PDF 抽出来的 heading_path 一般不含文档标题，走 else 原样返回。 */
+function trimHeading(docTitle, path) {
+  if (!path) return "";
+  if (!docTitle) return path;
+  if (path === docTitle) return "";
+  for (const sep of [" > ", " › ", " / "]) {
+    if (path.startsWith(docTitle + sep)) return path.slice(docTitle.length + sep.length);
+  }
+  return path;
+}
+
+/* 来源面板三处文字（文档标题 / 小节路径 / 预览原文）也是界面文字的一部分：
+   切到维语就要换维语，不能让一整段中文原文赖在"来源"里——这正是
+   "所有文字不能整体牵动吗"里最扎眼的一块。译文存在每条 citation 的
+   _u_* 字段上，和正文 / 问题 / 标题进同一个语言包一次翻译、一次落地。
+   分组仍按**原文** doc_title（译文可能把同名文档译出细微差别，按译文分组
+   会把一篇拆成两行），只是显示取译文。 */
+function citText(c, field) {
+  // 预览统一截到 600 字：和译文 / 预热缓存同一截断口径，译文刚好盖住显示的
+  // 全部内容，不会出现"前半维语、后半中文"。原文模式下也截同一长度，
+  // 保证两种语言看到的是同一段内容的两种文本。
+  const raw = c[field] || "";
+  const v = field === "preview" ? String(raw).slice(0, 600) : raw;
+  if (uiLang === "ug") {
+    const u = c["_u_" + field];
+    if (u) return u;
+  }
+  return v;
+}
+
 function sourcesBar(citations) {
   if (!citations || !citations.length) return null;
   const det = document.createElement("details");
@@ -1005,14 +1251,16 @@ function sourcesBar(citations) {
   const groups = groupCitations(citations);
   const items = groups.map((g) => {
     const first = g.items[0];
-    const head = [g.doc_title, first.page_no ? `${first.page_no}` : "", first.heading_path || ""]
+    const title = displayTitle(citText(first, "doc_title"));
+    const head = [title, first.page_no ? `${first.page_no}` : "",
+      trimHeading(title, citText(first, "heading_path"))]
       .filter(Boolean).join(" · ");
     const ns = g.ns.map((n) => `<span class="n">${esc(n)}</span>`).join("");
     return `<li class="src-item" data-n="${esc(g.ns[0])}" data-ns="${esc(g.ns.join(","))}">
         <div class="src-ns">${ns}</div>
         <div class="src-body">
           <div class="src-head" dir="auto">${esc(head)}</div>
-          <div class="src-prev" dir="auto">${esc(first.preview || "")}</div>
+          <div class="src-prev" dir="auto">${esc(citText(first, "preview"))}</div>
         </div>
       </li>`;
   }).join("");
@@ -1022,18 +1270,23 @@ function sourcesBar(citations) {
 }
 
 /* 每条回答存两份文本，渲染时按当前语言挑一份：
-     bot.dataset.main  —— 模型原样输出（当次作答语言）
-     bot.dataset.alt   —— 另一种语言的版本（两段式的中文草稿，或切换时补译）
-   dataset.alang 记住 main 是哪一种语言，渲染只看「界面语言 vs alang」。 */
+     bot.dataset.main  —— 模型原样输出（维吾尔语）
+     bot.dataset.draft —— 中文原稿（只有两段式回答才有）
+   以前是"切换时把当前 innerHTML 快照一份，再塞原稿"，只要流还没结束，
+   后续 delta 就会把原稿冲掉——用户点了按钮却看到内容还在滚维语，等于没切。 */
 function paintAnswer(bot, el) {
-  // 主文和"另一种语言"各存一份，按当前界面语言挑。以前这里默认另一份就是
-  // 中文草稿，于是「中文答 → 切维语」没有东西可显示；现在那份可以是切换时
-  // 按需补上的译文（dataset.alt），两个方向走同一条规则。
-  const alt = bot.dataset.alt || "";
-  const alang = bot.dataset.alang || "";
-  const useAlt = !!(alt && alang && alang !== uiLang);
-  el.classList.toggle("alt", !!useAlt);
-  el.innerHTML = renderRich(useAlt ? alt : (bot.dataset.main || ""));
+  const draft = bot.dataset.draft || "";
+  const main = bot.dataset.main || "";
+  const ug = bot.dataset.ug || "";
+  // 中文界面拿中文原稿，维语界面优先拿维语译文——同一句话换文本，不重问模型。
+  // 以前无条件 ug 优先，且 useAlt 只看 draft：中文直答没有 draft，于是
+  // 「中文提问 → 切维语补译 → 切回中文」正文被维语顶掉，连 .alt 中文字体
+  // 都不给，中文侧整个坏掉。这里按界面语言挑，而不是按有没有 draft 挑。
+  const zhUI = uiLang !== "ug";
+  const zhText = draft || main;
+  const text = zhUI ? (zhText || ug) : (ug || main || draft);
+  el.classList.toggle("alt", zhUI && !!zhText);
+  el.innerHTML = renderRich(text);
   bindCites(el);
   // 证据徽标也是文案，跟着一起换
   const badge = bot.querySelector(".ev-badge");
@@ -1053,15 +1306,13 @@ function registerDraft(bot, el) {
 function decorateBot(bot, el, rec) {
   bot._rec = rec;                       // 切语言时按它把徽标/来源/耗时重新上字
   bot.dataset.main = rec.a || "";
-  // 老记录（本次改动之前存的）没有 al 字段，但有中文草稿就说明原文是维语。
-  if (!rec.al && rec.d) rec.al = "ug";
-  // 这条答案的"另一种语言"版本：维语答案有中文草稿，中文答案要等切换时补译。
-  bot.dataset.alang = rec.al || "";
-  bot.dataset.alt = answerIn(rec, (rec.al || "") === "zh" ? "ug" : "zh") || rec.d || "";
   // 头像改造后 bot 是 [avatar, bot-main] 两列，徽标/来源/脚注都归入 bot-main，
   // 不再直接挂在 bot 上——否则它们会被 flex 排到头像旁边。
   const host = el.parentElement || bot;
   if (rec.d) bot.dataset.draft = rec.d;
+  // 同一句话的维语版本（提问收尾时备好，存回本地会话）
+  const wantUg = (rec.d && rec.dug) ? rec.dug : rec.ug;
+  if (wantUg) bot.dataset.ug = wantUg;
   if (rec.ev) bot.dataset.ev = rec.ev;
 
   if (!rec.a) {
@@ -1104,9 +1355,24 @@ function decorateBot(bot, el, rec) {
   const foot = document.createElement("div");
   foot.className = "foot";
   const secs = (rec.ms || 0) / 1000;
-  // 语言标记：只有"当前语言下确实拿不到译文"时才挂。切换后已经补译过来的
-  // 答案不该继续挂着"这是另一种语言"——那会让人以为翻译没生效。
-  const stamp = (rec.al && rec.al !== uiLang && !answerIn(rec, uiLang))
+  // 总分之外再给一次拆分：检索慢和生成慢是两回事，用户看到的"卡"到底卡在哪
+  // 一段，只有这两个数能回答。任一为 0（直答、全程命中缓存）就不显示拆分。
+  const tm = rec.tm || {};
+  const retrMs = tm.retrieve_ms != null
+    ? tm.retrieve_ms
+    : (tm.dense_ms || 0) + (tm.sparse_ms || 0) + (tm.fusion_ms || 0) + (tm.rerank_ms || 0);
+  const genMs = tm.gen_ms || 0;
+  // 阈值只用来排除"没有这一段"的情况（直答模式检索为 0），不能拿来当
+  // "够不够快"的门槛：检索 60ms 也是真实发生的一段，藏掉它反而让人以为
+  // 那部分时间是凭空多出来的。
+  // 毫秒级的段直接报毫秒：写成 "检索 0.0s" 看着像坏的，而它恰恰说明检索没问题。
+  const span = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`);
+  const splitTxt = (secs >= 1 && retrMs > 0 && genMs > 200)
+    ? ` · ${esc(t.split(span(retrMs), span(genMs)))}`
+    : "";
+  // 语言标记只在"不是当前界面语言"时出现：同一语言时它是噪音，
+  // 不同语言时它是唯一能让用户明白"为什么这段我看不懂"的线索。
+  const stamp = (rec.al && rec.al !== uiLang)
     ? `<span class="alang">${esc(t.stamp(rec.al))}</span>` : "";
   // 反馈键只在有 message_id 时出现：没落库的答案（会话没建成）点了也无处
   // 可记，给一个按不动的按钮比不给更糟。已经标过的那条保持置灰 + 显示"已记录"，
@@ -1118,7 +1384,7 @@ function decorateBot(bot, el, rec) {
       + `<button type="button" class="fb" data-fb="down"${fbv ? " disabled" : ""}>`
       + esc(fbv === "down" ? t.fbMarked : t.fbDown) + `</button>`
     : "";
-  foot.innerHTML = `<span class="took">${secs >= 1 ? esc(t.took(secs.toFixed(1))) : ""}</span>`
+  foot.innerHTML = `<span class="took">${secs >= 1 ? esc(t.took(secs.toFixed(1))) : ""}${splitTxt}</span>`
     + stamp
     + `<span class="spacer"></span>`
     + fb
@@ -1210,9 +1476,16 @@ function relabelBot(bot) {
     if (f.detail) err.title = f.detail;
   }
 
-  const sum = bot.querySelector(".srcs summary");
-  if (sum && rec && rec.cit && rec.cit.length) {
-    sum.firstChild.textContent = t.srcCount(groupCitations(rec.cit).length);
+  // 来源面板整体重绘：文档标题 / 小节路径 / 预览原文都要跟着语言换。
+  // 只改 summary 的数字不够——那三处才是用户真正读到的中文。
+  const oldSrcs = bot.querySelector(".srcs");
+  if (oldSrcs && rec && rec.cit && rec.cit.length) {
+    const wasOpen = oldSrcs.open;
+    const fresh = sourcesBar(rec.cit);
+    if (fresh) {
+      fresh.open = wasOpen;
+      oldSrcs.replaceWith(fresh);
+    }
   }
 
   const lw = bot.querySelector(".loop-warn:not(.tr-warn)");
@@ -1228,13 +1501,16 @@ function relabelBot(bot) {
     took.textContent = secs >= 1 ? t.took(secs.toFixed(1)) : "";
   }
 
-  // 语言标记：切换界面语言后，旧答案不会跟着变（那是历史内容，不该被改写），
-  // 所以要在底下重新标明"它是什么语言"，并且随当前界面语言换措辞。
-  // 已经补译出当前语言版本的，标记撤掉。
+  // 语言标记：只在**这条确实没有当前语言版本**时才挂。
+  // 有补译（rec.ug）或中文原稿（rec.d）就说明同一句话已经能双边显示，
+  // 挂着"中文作答"反而是在说谎——和预问诊那边的标记规则逐字对齐。
   const foot = bot.querySelector(".foot");
   if (foot && rec) {
     let tag = foot.querySelector(".alang");
-    const need = rec.al && rec.al !== uiLang && !answerIn(rec, uiLang);
+    const have = uiLang !== "ug"
+      ? (rec.al === "zh" || !!rec.d)
+      : (rec.al === "ug" || !!rec.ug);
+    const need = rec.al && rec.al !== uiLang && !have;
     if (need) {
       if (!tag) {
         tag = document.createElement("span");
@@ -1269,46 +1545,6 @@ function dirOf(l) {
   return l === "ug" ? "rtl" : "ltr";
 }
 
-/* 一段文字像不像目标语言。用来判"译文到底补上没有"。
-
-   不看字段看字符：旧缓存里可能存着"翻了一半"的文本——字段上有值，内容却是
-   一半中文一半维语；只按字段判断，它就永远不会再翻。残留中文超过 3% 视为
-   没翻成（正常译文里偶尔出现中文药名，比例远低于这个线）。 */
-function langOk(text, lang) {
-  if (!text) return false;
-  const n = text.length;
-  const cjk = (text.match(/[\u4e00-\u9fff]/g) || []).length;
-  const ar = (text.match(/[\u0600-\u06ff]/g) || []).length;
-  if (lang === "ug") return ar >= 2 && cjk <= n * 0.03;
-  if (lang === "zh") return cjk >= 2 && ar <= n * 0.03;
-  return true;
-}
-
-/* 一条记录里的两套语言版本怎么取。
-   字段：q 提问原文 / ql 提问语言 / qa 提问的另一种语言版本
-        a 答案原文 / al 答案语言 / d 中文草稿（两段式才有）/ aa 按需补的另一种版本
-   取不到（或取到的其实是另一种文字）就返回空串，由调用方触发补译。 */
-function answerIn(rec, lang) {
-  if (!rec) return "";
-  const al = rec.al || "";
-  let t;
-  if (al === lang) t = rec.a || "";
-  else if (lang === "zh") t = rec.d || rec.aa || "";
-  else t = rec.aa || "";
-  return langOk(t, lang) ? t : "";
-}
-
-function questionIn(rec, lang) {
-  if (!rec) return "";
-  const ql = rec.ql || "";
-  // ql 有值且不是目标语言：直接用补译。
-  if (ql && ql !== lang) return langOk(rec.qa || "", lang) ? rec.qa : "";
-  // ql 缺失（本次改动之前存的旧记录）不能只看原文：原文可能是中文而界面
-  // 已切到维语。按文字判断，原文对不上就用补译——否则补译结果永远显示不出来。
-  if (langOk(rec.q || "", lang)) return rec.q;
-  return langOk(rec.qa || "", lang) ? rec.qa : "";
-}
-
 function placeholderFor(l) {
   if (l === "ug") return "سوئالىڭىزنى يېزىڭ…";
   if (l === "en") return "Type your question…";
@@ -1336,12 +1572,16 @@ function applyChrome() {
   // 不能用 dir=auto——输入框为空时 auto 会退回父级 ltr，维语占位符被甩到左边。
   $("q").dir = dirOf(uiLang);
   $("btnNewChat").title = t.newChat;
+  $("newChatLabel").textContent = t.newChat;
   $("histTitle").textContent = t.histTitle;
   syncSend();
   renderLangSwitch();
   renderNav();
   applyViewCopy();
   renderSamples();
+  // 维语输入面板的文案（含那颗键盘键上的标签）也归这里管：它随界面语言变，
+  // 且必须在**打开之前**就是对的——否则第一次看到的是个光秃秃的图标。
+  kbRender();
 }
 
 /* 示例问题。维医栏用站点自己配的那三句（本来就是照着这个库写的）；
@@ -1479,6 +1719,10 @@ function applyViewCopy() {
   const c = copy();
   const pvOn = view === "pv";
   renderSideHead();
+  // 欢迎语也按板块换：它是主页最显眼的一行，古籍栏挂着「请输入关于维医的问题」
+  // 等于切了没换。维医栏仍用站点自己配的那句，古籍栏用界面语言的固定文案。
+  $("welText").textContent = view === "classic"
+    ? (t.classicWelcome || c.welcome || "") : (c.welcome || "");
   // 顶栏大标题也按板块换：副标题换了、标题还挂「维医知识问答」，等于在古籍
   // 问答页上写着这是维医——用户扫一眼标题就以为没切过去。维医栏仍用站点
   // 自己在提示词配置里写的那句。
@@ -1506,6 +1750,7 @@ function applyViewCopy() {
   $("sideHist").hidden = false;
   $("histTitle").textContent = pvOn ? (t.pvRestart || "") : t.histTitle;
   $("btnNewChat").title = pvOn ? (t.pvRestart || "") : t.newChat;
+  $("newChatLabel").textContent = pvOn ? (t.pvRestart || "") : t.newChat;
   $("pvMsgs").hidden = !pvOn;
   $("msgs").hidden = pvOn;
 }
@@ -1518,9 +1763,12 @@ function switchView(key) {
   view = key;
   document.body.dataset.view = key;
   localStorage.setItem(VIEW_KEY, key);
-  // 换栏就换会话：每个板块记住自己上次那段对话，切过来接上，而不是继续
-  // 显示另一栏的正文（这是"切了但内容没变"的真正原因）。
-  bindSession(key);
+  // 切板块回主页：每次点进来看到的是这一栏自己的欢迎语 + 空输入框，
+  // 不再直接接上上次那段对话。只换内存里的 sessionId，不写 SESSION_BY_VIEW：
+  // 旧会话仍在存档里，侧栏点一下就能续，刷新页面也还是 bindSession 接回
+  // 上次那段，不会把用户丢在一个没有来由的空白页上。
+  sessionId = freshId();
+  history = [];
   renderNav();
   applyViewCopy();
   renderSamples();
@@ -1528,6 +1776,9 @@ function switchView(key) {
     $("welcome").hidden = true;
     $("main").classList.remove("empty");
     $("chat").classList.remove("empty");
+    // 预问诊不列历史，但上一栏的列表还在 DOM 里：不清掉，切过去会看到
+    // 维医那段对话的标题挂在"重新开始"下面，像是串库。
+    renderSessions();
     enterPv(changed);
   } else {
     renderChat();
@@ -1847,6 +2098,120 @@ function renderLangSwitch() {
     + `${esc(LANG_NAME[code] || code)}</button>`).join("");
 }
 
+/* 正文主体是不是中文。按字符数判，不按 al 标记判：历史记录里躺着一批
+   al=ug 但正文中文的存量数据（翻译失败时旧代码照抄了 meta 里的目标语言），
+   只认标记就会整条漏掉——用户在老会话里看到的中文就是这么来的。 */
+function saysChinese(text) {
+  const s = String(text || "");
+  const han = (s.match(/[\u3400-\u9fff]/g) || []).length;
+  const uy = (s.match(/[\u0600-\u06ff]/g) || []).length;
+  return han > 20 && han > uy * 2;
+}
+/* 短文本（"肚子疼"才三个字）不能用 saysChinese 的 20 字门槛：
+   问题气泡和历史标题都是短句，只要有维语字母、且比汉字多，就算已是维语。 */
+function saysUyghur(text) {
+  const s = String(text || "");
+  const han = (s.match(/[\u3400-\u9fff]/g) || []).length;
+  const uy = (s.match(/[\u0600-\u06ff]/g) || []).length;
+  return uy > 0 && uy > han;
+}
+/* 用户问题与会话标题也要按界面语言挑文本，和答案走同一条约定：
+   同一句话换文本，不重问模型。中文提问补译出 qu / tu；维语提问时后端
+   会把检索用的中文词回传（qd.used），存成 qzh / tzh 给中文界面用。 */
+function questionText(m) {
+  return uiLang === "ug" ? (m.qu || m.q) : (m.qzh || m.q);
+}
+function titleText(c) {
+  const raw = c.title || "";
+  return uiLang === "ug" ? (c.tu || raw) : (c.tzh || raw);
+}
+
+/* ------------------------------------------------------------ 老会话兜底
+   新版在提问收尾就把译文写好落盘，切语言纯渲染。但升级前生成的老会话没有
+   译文，仍会显示中文。这里做一件事：切到维语时若发现老会话缺译文，打一次
+   请求把译文补齐落盘（服务端缓存已命中则毫秒返回），此后同样是纯渲染。
+   和旧架构的区别：它只在打开老会话时跑一次，不参与每次切语言、没有 busy
+   状态机、没有重试循环、没有看门狗——切语言主路径永远不碰网络。 */
+const legacyDone = new Set();
+const legacyFailAt = {};
+async function ensureLegacyTranslation() {
+  if (uiLang !== 'ug') return;
+  const chat = currentChat();
+  if (!chat || !chat.msgs || !chat.msgs.length) return;
+  const key = chat.id || chat.at;
+  if (legacyDone.has(key)) return;
+  // 失败不永久判死：过一会儿再切回来可以重试。15 秒内的往返切换不重复打请求，
+  // 也不会出现"失败一次，这份会话永远半屏中文"。
+  if (Date.now() - (legacyFailAt[key] || 0) < 15000) return;
+  const texts = [], slots = [];
+  chat.msgs.forEach((m) => {
+    if (m.a && !m.ug) { texts.push(m.a); slots.push((v) => { m.ug = v; }); }
+    // 和 paintAnswer 对齐：中文界面显示的是草稿，维语界面该拿草稿的译文。
+    if (m.d && !m.dug && m.d !== m.a) {
+      texts.push(m.d); slots.push((v) => { m.dug = v; });
+    }
+    if (m.q && !m.qu) { texts.push(m.q); slots.push((v) => { m.qu = v; }); }
+  });
+  if (chat.title && !chat.tu) {
+    texts.push(chat.title); slots.push((v) => { chat.tu = v; });
+  }
+  chat.msgs.forEach((m) => (m.cit || []).forEach((x) => {
+    ['doc_title', 'heading_path', 'preview'].forEach((f) => {
+      const raw = x[f];
+      if (!raw || x['_u_' + f]) return;
+      const v = f === 'preview' ? String(raw).slice(0, 600) : raw;
+      texts.push(v); slots.push((out) => { x['_u_' + f] = out; });
+    });
+  }));
+  if (!texts.length) { legacyDone.add(key); return; }
+  try {
+    const res = await fetch('/api/answer/localize', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ texts: texts.slice(0, 64) }),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    const outs = d.translations || [];
+    let ok = 0;
+    outs.forEach((v, i) => { if (v && slots[i]) { slots[i](v); ok++; } });
+    if (!ok) throw new Error('无译文返回');
+    saveChats();
+    if (uiLang === 'ug') repaintAll();
+    legacyDone.add(key);
+  } catch (e) {
+    legacyFailAt[key] = Date.now();
+  }
+}
+
+
+/* 整页一次重画：正文 + 来源 + 用户气泡 + 侧栏标题，缺一不可。
+   切语言、补译落地都走这一条，绝不逐条刷。 */
+function repaintAll() {
+  repaintBots();
+  repaintUsers();
+  renderSessions();
+}
+
+/* 按当前语言重画所有已完成的答案（切语言、补译回来都走这一条） */
+function repaintBots() {
+  document.querySelectorAll("#msgs .msg.bot").forEach((bot) => {
+    // bot._rec 就是会话记录里的那个对象：补译写回 m.ug 后这里必须同步到
+    // dataset，否则 paintAnswer 还是拿旧 main 画，用户看到"译好了却没换"。
+    const rec = bot._rec;
+    if (rec) {
+      // 有中文草稿时屏幕上显示的是草稿，维语侧就该换成草稿的译文；
+      // 直接拿 rec.ug 会译成另一段文字，用户看到"切了语言但内容对不上"。
+      const wantUg = (bot.dataset.draft && rec.dug) ? rec.dug : rec.ug;
+      if (wantUg) bot.dataset.ug = wantUg;
+    }
+    const el = bot.querySelector(".answer");
+    if (el && !el.classList.contains("err")) {
+      paintAnswer(bot, el);
+      relabelBot(bot);
+    }
+  });
+}
+
 function setLangMode(on) {
   if (on === altMode) return;
   altMode = on;
@@ -1855,146 +2220,18 @@ function setLangMode(on) {
   try { localStorage.setItem(LANG_KEY, uiLang); } catch (e) { /* 隐私模式忽略 */ }
   t = T[uiLang] || T[info.lang];
   applyChrome();          // 内含 renderLangSwitch：高亮跟着走
-  if (!busy) {
-    // 空闲时直接按会话记录重建：提问和回答都从 rec 里按当前语言取文本。
-    // 只改 DOM 上已有的 dataset 不够——预生成补上的译文写在 rec 里，气泡上
-    // 那份还是旧的；而 localizeChat 又因为"记录里已有译文"直接返回，于是
-    // 提问会一直停在原文（这是"答案换了、提问没换"的根因）。
-    renderChat();
-  } else {
-    // 流式期间不能重建（会把正在出字的节点清掉），只重画现有节点。
-    // 渲染只比较「界面语言」与这条答案自己的语言，后续 delta 也不会把已切
-    // 过来的版本冲掉。
-    document.querySelectorAll("#msgs .msg.bot").forEach((bot) => {
-      const el = bot.querySelector(".answer");
-      if (el && !el.classList.contains("err")) paintAnswer(bot, el);
-      relabelBot(bot);
-    });
-    // 用户气泡也要跟着换：提问同样存了两套文本。
-    document.querySelectorAll("#msgs .msg.user").forEach((u) => {
-      const lang = u.dataset.lang || "";
-      const alt = u.dataset.alt || "";
-      u.textContent = (alt && lang && lang !== uiLang)
-        ? alt : (u.dataset.main || u.textContent);
-      u.dir = "auto";
-    });
-  }
-  renderSessions();
+  // 切语言就是纯渲染：译文在提问收尾时由后端 localized 事件一次备好、
+  // 已写进本地会话记录，这里只是从 rec 里换一份文本重画，零网络零等待。
+  // 老会话（升级前生成的、没有译文）见下方 legacy 兜底，不影响这条主路。
+  repaintAll();
+  ensureLegacyTranslation();
   // 预问诊气泡也按新语言重挑一份文本重画。**不重开会话、不清空、不重发请求**
   // ——和上面那个答案区的循环是同一件事。以前这里是"换语言就 pv.gen++ 重开
   // 一场"，那等于给预问诊单开一套语言系统：界面切个语言，患者的病史全没了。
   document.querySelectorAll("#pvMsgs .msg").forEach(pvRepaint);
   // 切到维语时，缺维语版本的气泡交给后端翻译补齐（异步，不挡输入）。
   if (view === "pv") pvLocalize();
-  else localizeChat();
   scrollToBottom(true);
-}
-
-/* 切换语言时把当前对话里缺的那一版补上。
-
-   两段式回答自带中文草稿，所以「维语答 → 中文」不需要翻译；反方向的
-   「中文答 → 维语」和提问本身都必须现翻。翻完写回记录并重画，之后在同一台
-   机器上再来回切就不再请求——译文跟着会话存在 localStorage 里。 */
-let localizing = false;
-
-async function localizeChat() {
-  if (localizing || busy || view === "pv") return;
-  const chat = currentChat();
-  if (!chat || !chat.msgs.length) return;
-  const items = [];
-  chat.msgs.forEach((m, i) => {
-    if (!questionIn(m, uiLang)) {
-      items.push({ key: "q" + i, text: m.q, to: uiLang, src: m.ql || "" });
-    }
-    if (!answerIn(m, uiLang) && (m.a || "").trim()) {
-      items.push({ key: "a" + i, text: m.a, to: uiLang, src: m.al || "" });
-    }
-  });
-  if (!items.length) return;
-  localizing = true;
-  $("status").hidden = false;
-  // 目标语言是维语时才说"译为维吾尔语"；反方向没有对应文案，退回中性的"思考中"。
-  $("status").textContent = uiLang === "ug" ? (t.translating || t.thinking) : t.thinking;
-  try {
-    const r = await fetch("/api/localize", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items, corpus: view }),
-    });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const d = await r.json();
-    const targets = {};
-    items.forEach((x) => { targets[x.key] = x.to; });
-    (d.items || []).forEach((it) => {
-      // 部分失败也收：后端按段翻，坏一段只留那一段原文，整段丢掉会让用户
-      // 看到"切了语言但这一条没变"，而其实大部分已经翻了。
-      if (!it || !it.text) return;
-      // 但明显还是原文/半截中文的，不写进缓存：写进去就等于"这条翻过了"，
-      // 下次切换不会再翻，用户永远只能看到半截。
-      if (!langOk(it.text, targets[it.key] || uiLang)) return;
-      const i = parseInt(String(it.key).slice(1), 10);
-      const m = chat.msgs[i];
-      if (!m) return;
-      if (String(it.key)[0] === "q") m.qa = it.text;
-      else m.aa = it.text;
-    });
-    saveChats();
-    if (chat === currentChat()) renderChat();
-  } catch (err) {
-    // 翻不出来就维持原文 + 语言标记：中文界面上挂一句「以维语作答」比整段
-    // 消失好，也不该用弹窗打断阅读。
-    console.warn("[localize]", err);
-  } finally {
-    localizing = false;
-    $("status").hidden = true;
-    syncSend();
-  }
-}
-
-/* 预生成：答案一落地就把"另一种语言"的版本翻好存进会话缓存。
-
-   两段式（维语答）本来就带中文草稿，所以这里通常只需补中文提问的维语版或
-   中文答案的维语版。后台静默跑，不挡输入、不占状态栏；翻失败就算了，切换
-   时 localizeChat 还会再试一次。 */
-async function prefetchAlt(rec) {
-  if (!rec || !rec.a || view === "pv") return;
-  const ql = rec.ql || "";
-  const al = rec.al || "";
-  const qTo = ql === "ug" ? "zh" : (ql === "zh" ? "ug" : "");
-  const aTo = al === "ug" ? "zh" : (al === "zh" ? "ug" : "");
-  const items = [];
-  if (qTo && !questionIn(rec, qTo) && (rec.q || "").trim()) {
-    items.push({ key: "q", text: rec.q, to: qTo, src: ql });
-  }
-  if (aTo && !answerIn(rec, aTo)) {
-    items.push({ key: "a", text: rec.a, to: aTo, src: al });
-  }
-  if (!items.length) return;
-  try {
-    const r = await fetch("/api/localize", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items, corpus: view }),
-    });
-    if (!r.ok) return;
-    const d = await r.json();
-    let got = false;
-    (d.items || []).forEach((it) => {
-      if (!it || !it.text) return;
-      const to = it.key === "q" ? qTo : aTo;
-      if (!langOk(it.text, to)) return;
-      if (it.key === "q") rec.qa = it.text;
-      else rec.aa = it.text;
-      got = true;
-    });
-    if (!got) return;
-    saveChats();
-    // 用户如果在预生成期间已经切过去了，直接把界面换成新译文。
-    const chat = currentChat();
-    if (chat && chat.msgs.includes(rec) && rec.al && rec.al !== uiLang) renderChat();
-  } catch (_) {
-    // 预生成失败不影响主流程：切换时 localizeChat 会再翻一次。
-  }
 }
 
 /* ------------------------------------------------------------ 滚动 */
@@ -2140,9 +2377,6 @@ async function send() {
   renderSessions();
 
   const user = bubble("user");
-  user.dataset.main = q;
-  user.dataset.lang = "";   // 由 query 事件回填（后端的语种判定比前端猜得准）
-  user.dataset.alt = "";
   user.textContent = q;
   const { bot, main } = botRow();
   // 注意：bot 行不能带 dir=auto——徽标是维语文本时整行会被解析成 RTL，
@@ -2158,14 +2392,42 @@ async function send() {
   scrollToBottom();
 
   const started = Date.now();
+  // 阶段文案带秒表。检索（含 CPU 精排）以前是静默的 3 秒，同一个"正在检索…"
+  // 一直挂着，用户分不清"它卡住了"和"它在算"——秒表是这两者唯一的分界线。
+  let statusTick = null;
+  let statusAt = Date.now();
+  let statusLabel = "";
   const showStatus = (s) => {
+    if (s !== statusLabel) {
+      statusLabel = s;
+      statusAt = Date.now();
+    }
+    // 重绘必须读 statusLabel 这个外部变量，不能读参数 s：定时器只创建一次，
+    // 早先写成 `${s}` 时，闭包一直握着一开始那句"正在检索…"，后面无论切到
+    // 哪个阶段都会在 200ms 内被覆写回去——秒表照走，文案永远停在第一步。
+    const paint = () => {
+      const el = (Date.now() - statusAt) / 1000;
+      $("status").textContent = el >= 0.5
+        ? `${statusLabel} ${el.toFixed(1)}s` : statusLabel;
+    };
     $("status").hidden = false;
-    $("status").textContent = s;
+    paint();
+    if (!statusTick) statusTick = setInterval(paint, 200);
+  };
+  const stopStatus = () => {
+    if (statusTick) clearInterval(statusTick);
+    statusTick = null;
+    $("status").hidden = true;
   };
   showStatus(t.searching);
 
   let acc = "";
   let finalCit = [];
+  // done 之后译文还在 SSE 里陆续到达。这几项必须留在闭包里：按"末条消息"
+  // 去找会把译文串到用户趁翻译期间发的下一句上；旧流 finally 也不该去停
+  // 新一轮的状态灯（那会把正在生成的下一问误标成已结束）。
+  let settledRec = null;
+  let usedDraft = false;
 
   try {
     const res = await fetch("/api/ask", {
@@ -2203,13 +2465,15 @@ async function send() {
   } catch (err) {
     if (err.name !== "AbortError") errorBubble(bot, err);
   } finally {
-    busy = false;
-    ctrl = null;
-    $("status").hidden = true;
-    syncSend();
-    // 流式期间切过语言的话，答案落地后要把缺的那一版补上：切换那一刻这条记录
-    // 还没进 chat.msgs，localizeChat 当时看不到它。
-    if (altMode) localizeChat();
+    // done 里已经收过尾。localized 可能还要几十秒才到；这段时间用户能发下一句，
+    // 旧流的 finally 若照常跑，会把新一轮的锁和状态灯一并清掉——表现就是
+    // "下一问还在生成，按钮已经能点、状态已经消失"。只在没收到 done 时兜底。
+    if (!settledRec) {
+      busy = false;
+      ctrl = null;
+      stopStatus();
+      syncSend();
+    }
     const st = bot.querySelector(".answer.streaming");
     if (st) st.classList.remove("streaming");
     if (activeAnswer === answerEl) activeAnswer = null;
@@ -2235,14 +2499,9 @@ async function send() {
           + ` <bdi dir="ltr" class="q-zh">${esc(qd.used || "")}</bdi>`;
         showStatus(t.translated);
         bot.dataset.q = qd.used;
-        // 提问的另一种语言版本：维语提问时 used 是中文检索词，正好拿来在中文
-        // 界面下显示这句；中文提问时 translated=false，没有维语版，交给切换
-        // 语言时的按需翻译（/api/localize）。
-        bot.dataset.qlang = qd.src || "";
-        if (qd.translated) {
-          user.dataset.lang = qd.src || "";
-          user.dataset.alt = qd.used || "";
-        }
+        // 维语提问的中文检索词也留一份：切到中文界面时用它显示问题，
+        // 同一句话换文本，检索仍按原文走。
+        bot.dataset.qzh = qd.used || "";
       } else if (qd.src && qd.dst && qd.src !== qd.dst) {
         // 该翻却没翻：模型报错、译文被判废、或两次都被判废。以前这里什么
         // 都不写，用户只看到"答案答非所问"，完全不知道检索用的是维语原文。
@@ -2259,8 +2518,6 @@ async function send() {
       // 不让用户盯着一段维吾尔语干等十几秒。
       if (st.stage === "translating" && st.draft) {
         bot.dataset.draft = st.draft;
-        // 两段式时这一份就是答案的"另一种语言"版本（中文草稿）。
-        bot.dataset.alt = st.draft;
         registerDraft(bot, answerEl);
       }
       return;
@@ -2298,19 +2555,40 @@ async function send() {
         bot.dataset.main = acc;
         paintAnswer(bot, answerEl);
       }
+      // 两段式翻译可能只成了一部分，甚至四招全落空退回中文原稿；直接模式下
+      // 模型也可能没听话吐中文。两种情况 meta 里的 answer_lang 都还写着目标
+      // 语言（维语），照抄就变成「维语作答」的戳挂在一屏中文上，而补译链按
+      // al=zh 筛选时会跳过这条——这就是"界面切了维语、答案还是中文"的根因。
+      const han = (acc.match(/[\u3400-\u9fff]/g) || []).length;
+      const uy = (acc.match(/[\u0600-\u06ff]/g) || []).length;
+      const wrongLang = bot.dataset.alang === "ug" && han > 20 && han > uy * 2;
+      // answer_translated=false 也可能是「部分段落没译出」：那时正文主体已经
+      // 是维语，整条换回中文再去补译只会让用户看一遍「维语→中文→维语」的
+      // 闪烁，还白等一轮翻译。只有正文主体确实是中文时才走补译链。
+      const trBad = wrongLang || (d.answer_translated === false && han >= uy);
+      if (trBad && typeof d.draft === "string" && d.draft.trim()) {
+        // 半中半维的正文没法整段补译；换回完整中文原稿，让补译链翻一份干净源。
+        acc = d.draft;
+        bot.dataset.main = acc;
+        paintAnswer(bot, answerEl);
+      }
       const st = bot.querySelector(".answer.streaming");
       if (st) st.classList.remove("streaming");
       metaEl.remove();
+      // 记下最终显示的是正文还是草稿：后面 localized 到达时要据此挑译文。
+      usedDraft = trBad;
       const rec = {
         q,
+        // 维语提问时后端回传的中文检索词；中文界面用它显示同一个问题。
+        qzh: bot.dataset.qzh || "",
         a: acc,
         d: d.draft || bot.dataset.draft || "",
-        // 提问原文语种 + 它的另一种语言版本。中文提问没有 qa，等切换时补译。
-        ql: user.dataset.lang || bot.dataset.qlang || "",
-        qa: user.dataset.alt || "",
         ev: d.evidence || "",
         cit: d.citations || finalCit,
         ms: Date.now() - started,
+        // 检索 / 生成各花多少。以前只有一个总时长，用户看到 8 秒没法判断
+        // 该怪检索还是该怪模型——而这两件事的处置方式完全不同。
+        tm: d.timings_ms || null,
         loop: !!d.loop_truncated,
         // 两种"翻译没成"分开记：问题没译（检索按原文，召回可能不准）和
         // 答案没译（正文是看不懂的中文）严重程度不同，提示语也不同。
@@ -2318,7 +2596,7 @@ async function send() {
         tra: d.answer_translated === false,
         // 这条答案实际用的语言。切到另一种界面语言时，正文不会被本地"翻译"，
         // 与其让用户对着一段看不懂的文字，不如在底下写清楚它是什么语言。
-        al: bot.dataset.alang || uiLang,
+        al: trBad ? "zh" : (bot.dataset.alang || uiLang),
         // assistant 消息 id：反馈按它关联。前端不再需要别的信息，
         // 但少了它，这条答案就永远标注不上（也就等于白写了库）。
         mid: d.message_id || null,
@@ -2326,15 +2604,47 @@ async function send() {
       decorateBot(bot, answerEl, rec);
       if (acc.trim()) {
         chat.msgs.push(rec);
+        settledRec = rec;             // localized 只认这一条，不按"末条消息"猜
+        user._rec = rec;              // 补译 / 切语言后重画这一条问题气泡
+        if (rec.qzh && chat.title && !chat.tzh) chat.tzh = rec.qzh;
         saveChats();
         renderSessions();
         history.push({ role: "user", content: q },
                      { role: "assistant", content: acc });
-        // 答案落地就预生成另一种语言的版本：用户点切换时直接换文本，
-        // 不用当场等几十秒。后台静默，不占状态栏。
-        prefetchAlt(rec);
       }
       scrollToBottom();
+      // 答案已经落盘——立刻解除输入锁。后面的 localized 译文是后台事件，
+      // 不该让用户为了等翻译（最长 60 秒）连下一句都发不出去。
+      stopStatus();
+      busy = false;
+      ctrl = null;
+      syncSend();
+    }
+    if (ev.event === "localized") {
+      // 后端在提问收尾把这一轮所有中文一次翻好推过来。收到即写进本地记录：
+      // 之后切语言就是从 rec 里换文本渲染，零网络、零等待。
+      const L = ev.data || {};
+      const rec = settledRec;
+      if (!rec) return;   // done 没到 / 这条没落盘，宁可丢弃也不串到下一句
+      let changed = false;
+      // 维语界面按 paintAnswer 的口径显示：有草稿就用草稿译文，否则用正文译文。
+      const ugText = (usedDraft && L.dug) ? L.dug : L.ug;
+      if (ugText && !rec.ug) { rec.ug = ugText; changed = true; }
+      if (L.dug && !rec.dug) { rec.dug = L.dug; changed = true; }
+      if (L.qu && !rec.qu) { rec.qu = L.qu; changed = true; }
+      if (L.tu && chat.title && !chat.tu) { chat.tu = L.tu; changed = true; }
+      Object.entries(L.cit || {}).forEach(([gi, fields]) => {
+        const c = (rec.cit || [])[Number(String(gi).replace(/^cit/, ""))];
+        if (!c) return;
+        Object.entries(fields).forEach(([f, v]) => {
+          const key = "_u_" + f;
+          if (v && !c[key]) { c[key] = v; changed = true; }
+        });
+      });
+      if (changed) {
+        saveChats();
+        if (uiLang === "ug") repaintAll();
+      }
     }
   }
 }

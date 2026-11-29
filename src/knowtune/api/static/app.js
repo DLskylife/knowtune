@@ -1,6 +1,6 @@
 /* 构建号：与 index.html 里那份一致，不一致说明浏览器拿到的是旧 JS，
    页面加载完会强制换一次（见 index.html 的自检脚本）。 */
-window.ADMIN_BUILD = "0.9.71";
+window.ADMIN_BUILD = "0.9.122";
 
 const $ = (id) => document.getElementById(id);
 
@@ -9,11 +9,9 @@ const state = {
   kbs: [],
   docs: [],
   status: null,
-  // 会话 id 不再从 localStorage 里取。那份数据在换浏览器/清缓存后就丢了，
-  // 而会话其实还在库里——用户看到的是"历史全没了"。改为以服务端为准：
-  // 每个知识库一个固定会话，见 ensureSession()。
-  sessionId: null,
-  sessionInfo: null,
+  // 会话历史归前端：后台不建会话、不落库。这一页的对话只活在 state.history，
+  // 换页/刷新即清空；要接着聊的是前台站点，它有浏览器 localStorage。
+  history: [],        // [{role:"user"|"assistant", content}, ...] 按时间正序
   lastCitations: [],
   lastCtx: null,
   lastConfidence: null,
@@ -517,24 +515,15 @@ async function previewDoc(docId) {
 
 /* ------------------------------------------------------------------ 会话 */
 /*
- * 单会话模式：每个知识库固定一个会话，侧栏只显示这一行 + 一个刷新按钮。
- *
- * 多会话在这个场景里是纯负担——用户要的是"接着刚才说"，不是管理一堆标题、
- * 给每次对话取名、清理过期条目。会话 id 也不再存在 localStorage 里：那份
- * 数据换浏览器就丢，而会话本身还在库里，用户看到的是"历史全没了"。
- * 以服务端为准（/api/session/current），换设备也是同一个会话。
+ * 后台不存会话历史：这一页的对话只活在内存里（state.history），换页/刷新即
+ * 清空。要长期接着聊的是前台站点，它有自己的浏览器 localStorage 会话列表。
+ * 侧栏这张卡片只报这一页的轮数和上下文占用，加一个"重新开始"按钮。
  */
 
 function renderSessions() {
   const box = $("sessionList");
   if (!box) return;
-  const info = state.sessionInfo;
-  if (!info) {
-    box.innerHTML = `<p class="list-hint">还没有会话。</p>`;
-    return;
-  }
-  const turns = Number(info.turns || 0);
-  const msgs = Number(info.messages || 0);
+  const turns = Math.ceil(state.history.length / 2);
   const ctx = state.lastCtx;
   // 把"还能聊多少"直接画出来：上下文满没满，用户不该靠模型突然变笨去猜。
   const used = ctx && ctx.budget
@@ -544,89 +533,41 @@ function renderSessions() {
   box.innerHTML = `
     <div class="session-card">
       <div class="sc-head">
-        <span class="sc-title">这个知识库只有一条对话</span>
+        <span class="sc-title">本次对话（刷新页面即清空）</span>
         <span class="badge${turns ? "" : " muted"}">${turns ? `${turns} 轮` : "空"}</span>
       </div>
       <div class="sc-meta">
-        <span>${msgs} 条消息</span>
+        <span>${state.history.length} 条消息</span>
         <span class="sc-ctx ${lvl}">上下文 ${used}%</span>
       </div>
       <div class="sc-bar"><i style="width:${used}%"></i></div>
-      <button class="sc-refresh" data-act="refresh" title="清空这轮对话，重新开始（文档和索引不受影响）">
-        ${ICON_REFRESH}<span>刷新对话</span>
+      <button class="sc-refresh" data-act="refresh" title="清空这页的对话，重新开始">
+        ${ICON_REFRESH}<span>重新开始</span>
       </button>
     </div>`;
   const btn = box.querySelector("[data-act=refresh]");
   if (btn) btn.onclick = (e) => { e.stopPropagation(); refreshSession(); };
 }
 
-/* 取（或建）该知识库的那个固定会话，再把消息画出来。 */
-async function ensureSession(reloadMessages = true) {
-  if (!state.kbId) {
-    state.sessionInfo = null;
-    // 不挂载知识库时清掉会话：留着上一个库的 session_id，这一轮"直问模型"
-    // 就会被写进那个库的对话历史里——侧栏里突然冒出一段没有来源的对话。
-    state.sessionId = null;
-    renderSessions();
-    return null;
-  }
-  let info = null;
-  try {
-    info = await api(`/api/session/current?kb_id=${state.kbId}`);
-  } catch (_) {
-    info = null;
-  }
-  state.sessionInfo = info;
-  if (info) state.sessionId = info.id;
-  renderSessions();
-  if (reloadMessages) await loadMessages();
-  return info;
-}
-
-/* 只更新侧栏轮数，不重绘消息——重绘会把用户正在看的位置弹回底部。 */
-async function loadSessions() {
-  return ensureSession(false);
-}
-
-async function loadMessages() {
-  if (!state.sessionId) return;
-  let msgs = [];
-  try {
-    msgs = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/messages`);
-  } catch (_) {
-    msgs = [];
-  }
-  paintInto(msgs);
-}
-
-function paintInto(msgs) {
-  $("chat").innerHTML = "";
-  if (!msgs.length) {
-    renderEmptyChat();
+/* 重新开始：只清内存里的这一页对话和消息区，不碰任何库表。 */
+function refreshSession() {
+  if (state.busy) {
+    alert("这一轮还在回答，等结束再重新开始。");
     return;
   }
-  for (const m of msgs) {
-    if (m.role === "user") {
-      appendUser(m.content);
-      continue;
-    }
-    const el = document.createElement("div");
-    el.className = "msg assistant";
-    el.innerHTML = `<div class="role">knowtune</div>
-      <div class="bubble">${renderBody(m.content)}</div>
-      <div class="msg-foot"></div>`;
-    $("chat").appendChild(el);
-    if (m.citations?.length) {
-      state.lastCitations = m.citations;
-      el.querySelector(".msg-foot").innerHTML =
-        `<button data-src="cites">查看 ${m.citations.length} 条来源</button>`;
-      el.querySelector("[data-src=cites]").onclick = () => {
-        switchTab("source");
-        showCitation(m.citations[0]);
-      };
-    }
-  }
-  scrollToBottom();
+  state.history = [];
+  state.lastCtx = null;
+  renderSessions();
+  renderEmptyChat("已重新开始", "这一页的对话已清空，从这里重新开始。");
+  $("question")?.focus();
+}
+
+/* 追加一轮问答到本次对话。done 时才追加——中途流式输出不算一轮，
+   回答失败也不把半截答案喂给下一轮。 */
+function rememberTurn(question, answer) {
+  state.history.push({ role: "user", content: question });
+  state.history.push({ role: "assistant", content: answer || "" });
+  renderSessions();
 }
 
 /* 能不能发问：模型没配好就不发。发出去也是 500 或空回答，还不如当场说清楚。 */
@@ -723,7 +664,7 @@ function renderEmptyChat(title = "问点什么",
     <div class="es-keys">
       <span><kbd>Enter</kbd> 发送</span>
       <span>顶栏「对话配置」切换知识库与后端</span>
-      <span><kbd>Alt</kbd>+<kbd>,</kbd> 全局参数</span>
+      <span><kbd>Alt</kbd>+<kbd>,</kbd> 对话配置</span>
     </div>
   </div>`;
 }
@@ -731,42 +672,6 @@ function renderEmptyChat(title = "问点什么",
 function scrollToBottom() {
   const box = $("chat");
   if (box) box.scrollTop = box.scrollHeight;
-}
-
-/* 深链 #s=<会话 id> 用：直接打开指定会话。 */
-async function openSession(id) {
-  state.sessionId = id;
-  const msgs = await api(`/api/sessions/${encodeURIComponent(id)}/messages`).catch(() => []);
-  state.sessionInfo = { id, turns: Math.ceil(msgs.length / 2) };
-  renderSessions();
-  paintInto(msgs);
-}
-
-/* 刷新会话：清空消息但保留会话本身。
-   保留 id 是因为别的持有方（命令行、深链）都拿着它，换 id 等于要求所有人
-   同时察觉——为一个"清空"动作付这个代价不值。 */
-async function refreshSession() {
-  if (state.busy) {
-    alert("这一轮还在回答，等结束再刷新。");
-    return;
-  }
-  if (!state.sessionId) await ensureSession(false);
-  if (!state.sessionId) { return; }
-  try {
-    const r = await api(`/api/sessions/${encodeURIComponent(state.sessionId)}/clear`,
-      { method: "POST" });
-    if (state.sessionInfo) {
-      state.sessionInfo = { ...state.sessionInfo, turns: 0, messages: 0 };
-    }
-    // 上下文占用条也要归零：留着上一轮的 92% 会让人以为清空没生效
-    state.lastCtx = null;
-    renderSessions();
-    renderEmptyChat("会话已刷新", "上下文已清空，从这里重新开始。");
-    $("question").focus();
-    toast(`已清空 ${r.cleared} 条消息`);
-  } catch (err) {
-    alert(`刷新失败：${err.message}`);
-  }
 }
 
 
@@ -801,66 +706,42 @@ function stopWarmPoll() {
 function renderStatus() {
   const s = state.status;
   if (!s) return;
-  $("statChunks").textContent = s.chunks;
-  // 状态用圆点表达，文字保持中性色 —— 一整行绿字会跟"成功提示"混淆，
-  // 而这个位置只是说明"现在能不能检索"。
+  // 侧栏底部只留两条——「现在能不能提问」和「由谁回答」。旧版那排里 chunk
+  // 数在知识库「信息」页、精排模型与候选数在本库「参数」页、后端数量在模型页，
+  // 同一件事不该有两个权威位置，所以那几行连同全局参数按钮一起不再回来。
+  //
+  // 这两条和「发送按钮能不能点」共用同一份判断：索引没准备好就别让点发送，
+  // 同一句话也写进侧栏，省得用户对着灰按钮猜原因。
   const ok = s.embedder.available;
   const warm = s.embedder.warmup || {};
+  const send = $("btnSend");
+  const fe = $("footEmbed");
+  const fd = $("footEmbedDot");
   if (ok) {
-    $("statEmbed").textContent = "索引就绪";
-    $("embedDot").className = "dot ok";
+    send.title = "";
     stopWarmPoll();
     // 就绪后必须把按钮放回来 —— 只关不开，用户会以为还卡在启动中。
     // 用 busy 兜底：正在回答时不能被状态刷新重新点亮。
-    $("btnSend").disabled = state.busy;
+    send.disabled = state.busy;
+    if (fe) fe.textContent = "就绪";
+    if (fd) fd.className = "dot ok";
   } else if (warm.state === "pending" || warm.state === "loading") {
     // 冷启动 40 秒。这段时间按钮必须是"等"而不是"点下去转圈"：
     // 用户能看见还剩多久，就不会以为程序坏了。
     const sec = Math.round((warm.elapsed_ms || 0) / 1000);
-    $("statEmbed").textContent = `索引器启动中 ${sec}s`;
-    $("embedDot").className = "dot warn";
-    $("btnSend").disabled = true;
+    send.title = `索引器启动中 ${sec}s，就绪后按钮自动亮`;
+    send.disabled = true;
     startWarmPoll();
+    if (fe) fe.textContent = `启动中 ${sec}s`;
+    if (fd) fd.className = "dot warn";
   } else {
-    $("statEmbed").textContent = "嵌入不可用";
-    $("embedDot").className = "dot err";
-    $("btnSend").disabled = state.busy;
+    send.title = "嵌入模型不可用：到「模型」页把它修好再提问";
+    send.disabled = state.busy;
     stopWarmPoll();
-  }
-  const rr = $("statRerank");
-  // 只显示全局开关是不够的：库参数是独立的一份，"全局开着、本库关着"才是
-  // 实际最常见的状态。用户看到"已关闭"却想不起在哪儿关的，就会以为功能坏了。
-  rr.textContent = s.rerank.enabled ? s.rerank.default_model.split("/").pop() : "已关闭";
-  if (!s.rerank.enabled) {
-    rr.title = s.rerank.global_enabled
-      ? "本库参数里关了精排（全局是开着的）。到参数面板的「检索」分组里打开"
-      : "精排已关闭（全局参数）";
-  } else {
-    const bits = [s.rerank.default_model];
-    if (s.rerank.candidates) bits.push(`前 ${s.rerank.candidates} 条候选`);
-    if (s.rerank.max_length) bits.push(`每条截断 ${s.rerank.max_length} 字`);
-    if (s.rerank.last_error) bits.push(`⚠ ${s.rerank.last_error}`);
-    rr.title = bits.join(" · ");
+    if (fe) fe.textContent = "不可用";
+    if (fd) fd.className = "dot err";
   }
 
-  // 生成后端缺失时，提问会一路跑到"模型服务不存在"。与其让用户在那个时刻
-  // 才看到报错，不如状态栏先红：他至少知道该先去配端点，而不是怀疑检索坏了。
-  const gen = s.generation || {};
-  const gb = $("statGen");
-  const gd = $("genDot");
-  if (gen.configured) {
-    gb.textContent = gen.provider;
-    gb.title = gen.follows_global
-      ? `跟随全局生成后端：${gen.provider}（本库没有单独指定）`
-      : `当前生成后端：${gen.provider}`;
-    gd.className = "dot ok";
-  } else {
-    gb.textContent = gen.provider ? "未配置" : "未选择";
-    gb.title = gen.provider
-      ? `参数里写的是「${gen.provider}」，但模型服务里没有这个端点（已配：${(gen.known || []).join("、") || "一个都没有"}）。到「模型服务」页添加，或改本库的生成后端。`
-      : "还没有选择生成后端。到「模型服务」页添加一个端点。";
-    gd.className = "dot err";
-  }
   const pill = $("refusalPill");
   const pillText = $("refusalText");
   // 四种状态必须分开说，别再显示一个"看起来像个决定"的数字：
@@ -907,6 +788,89 @@ function renderStatus() {
   // /api/status 里的 providers。两处各渲染一次的结果是——在模型页新增一个
   // 后端，对话页的下拉里始终没有它，因为没人再拉一次 status。
   syncProviderOptions();
+  // 生成后端取「当前下拉选中的那个」，不是 /api/status 的 generation：
+  // 后者只剩 known/count，早就不带 configured/provider 了，照旧字段读会得到
+  // 一个永远红着写「未选择」的假故障。
+  renderFootGen();
+}
+
+/* 侧栏「生成」那行：此刻用谁回答。和下拉共用 providerNow()，切后端即时跟着变。 */
+function renderFootGen() {
+  const fg = $("footGen");
+  if (!fg) return;
+  const gd = $("footGenDot");
+  const p = providerNow();
+  if (!p) {
+    fg.textContent = "未选择";
+    fg.title = "还没有可用的生成后端，到「模型服务」页添加一个。";
+    if (gd) gd.className = "dot err";
+    return;
+  }
+  fg.textContent = p.name;
+  fg.title = `${p.name}（${p.kind_label || p.kind || "自定义"}）\n`
+    + `${p.model || "未指定模型"} @ ${p.base_url || "未配置地址"}\n`
+    + `${p.message || "还没探测"}`;
+  // 配置齐全就够了，不必等探测：本地模型没启动时 status=unknown，但后端本身
+  // 是能用的。灰点在这个位置太淡，看着像少了一个。
+  if (gd) gd.className = p.ready ? "dot ok" : dotOf(p.status);
+  renderFootOverall();
+}
+
+/* 侧栏「整体」那行：一个"现在能不能用"的汇总。不新增请求——/api/status
+   给索引与计数，/api/dashboard 给库/文档/失败数和精排，/api/models 给生成
+   后端，三份数据各自拉过一次就缓存在 state 里，这里只读。
+   行内只放最短结论，全量数字与逐后端明细放悬停。状态口径和「索引」「生成」
+   两行一致：索引没准备好就不要报"就绪"，缺生成后端也不要报"就绪"。 */
+function renderFootOverall() {
+  const el = $("footOverall");
+  if (!el) return;
+  const row = $("footOverallLine") || el;
+  const dot = $("footOverallDot");
+  const s = state.status || {};
+  const a = state.dash?.assets || {};
+  const rr = state.dash?.rerank || s.rerank || {};
+  const embed = s.embedder || {};
+  const warm = embed.warmup || {};
+  const p = providerNow();
+  const kbs = a.kbs ?? s.kbs ?? 0;
+  const docs = a.docs ?? s.docs ?? 0;
+  const ready = a.docs_ready ?? s.ready_docs ?? 0;
+  const failed = a.docs_failed ?? 0;
+  const chunks = a.chunks ?? s.chunks ?? 0;
+  const warming = warm.state === "pending" || warm.state === "loading";
+
+  let text, cls;
+  if (!embed.available && warming) {
+    text = `启动中 ${Math.round((warm.elapsed_ms || 0) / 1000)}s`;
+    cls = "warn";
+  } else if (!embed.available) {
+    text = "不可用";
+    cls = "err";
+  } else if (!p) {
+    text = "缺生成后端";
+    cls = "err";
+  } else if (failed) {
+    text = `部分可用 · ${failed} 篇失败`;
+    cls = "warn";
+  } else {
+    text = `就绪 · ${fmtInt(kbs)} 库 ${fmtInt(ready)} 篇`;
+    cls = "ok";
+  }
+  el.textContent = text;
+  if (dot) dot.className = `dot ${cls}`;
+
+  const svcs = state.dash?.services || state.models?.providers || [];
+  const svcText = svcs.length
+    ? svcs.map((v) => `${v.name} ${statusText(v.status)}`).join(" · ")
+    : "无";
+  const idx = [embed.model, embed.fingerprint].filter(Boolean).join(" · ");
+  row.title = [
+    `知识库 ${fmtInt(kbs)} 个 · 文档 ${fmtInt(docs)} 篇（就绪 ${fmtInt(ready)} / 失败 ${fmtInt(failed)}）· ${fmtInt(chunks)} 块`,
+    `索引：${embed.available ? "就绪" : warming ? "启动中" : "不可用"}${idx ? ` · ${idx}` : ""}`,
+    `生成：${p ? `${p.name}（${p.model || "未指定模型"}）· ${p.message || "还没探测"}` : "未选择"}`,
+    rr.enabled ? `精排：${rr.model || rr.default_model || "已开启"}` : "精排：已关闭",
+    `后端：${svcText}`,
+  ].join("\n");
 }
 
 /* 后端下拉的唯一数据源：/api/models。
@@ -916,6 +880,7 @@ async function loadProviders() {
     const d = await api("/api/models");
     state.models = d;
     syncProviderOptions(d);
+    renderFootOverall();
     return d;
   } catch (_) {
     // 拉不到就保留上一次的选项，不要把下拉清成空的——那等于把当前后端也弄丢了
@@ -958,12 +923,36 @@ function syncProviderOptions(d = state.models) {
   sel.title = cur ? `${cur.model} @ ${cur.base_url || "未配置"}` : "";
   // 探测完模型列表会变（比如刚探出 67 个可用模型），生成模型的下拉要跟着换
   syncGenModelOptions();
+  renderFootGen();
 }
 
 function shortModel(m) {
   return String(m || "")
     .replace(/^.*\//, "")
     .replace(/[-_ ]?(instruct|chat|it)$/i, "");
+}
+
+/* 单个模型名的极短显示：shortModel 再去掉量化尾巴。用在站点「当前运行」
+   那颗模型牌上——只有一个名字，没法像 optgroup 那样算共同后缀。 */
+function trimQuant(m) {
+  return shortModel(m).replace(/[-_ ]?Q\d[_\w]*$/i, "");
+}
+
+/* 一组模型名人人都有、且在连字符后开始的共同尾巴。只有"全体都有"才算：
+   一个组里混了 Q4/Q8 时共同后缀为空，量化信息本来就该各自留着。 */
+function commonSuffix(list) {
+  if (list.length < 2) return "";
+  let suf = list[0];
+  for (const s of list.slice(1)) {
+    let i = suf.length - 1, j = s.length - 1;
+    while (i >= 0 && j >= 0 && suf[i] === s[j]) { i--; j--; }
+    suf = suf.slice(i + 1);
+    if (!suf) return "";
+  }
+  const m = /[-_]/.exec(suf);
+  // 尾巴本身以分隔符开头（如 -Q4_K_M）时整段都要；分隔符在中间说明前面
+  // 那截也是共有的，只从分隔符起算；没有分隔符（如共同尾巴是 "7B"）不切。
+  return m ? (m.index === 0 ? suf : suf.slice(m.index)) : "";
 }
 
 /* -------------------------------------------------------- 对话配置弹层 */
@@ -1000,16 +989,17 @@ function syncKbOptions() {
 /* ------------------------------------------------------ 高级参数（临时覆盖）
 
    这些旋钮的共同点：只想在这一问上试试，不想写进配置。
-   走两条路——生成侧的（模型/温度/长度/流式）本来就是 per-call 参数；
-   检索侧的走 overrides 点分路径，后端用 kbconfig.effective 合成一份临时
-   配置副本，白名单外的键直接被丢掉，所以这里传错也改不坏别的配置。 */
+   温度、历史轮数、拒答开关的落点是后台「站点 → 回答行为」，按站点主库保存；
+   调试对话不再另摆一份。这里只剩模型 / 最大输出 / 流式这类 per-call 参数，
+   以及走 overrides 点分路径的检索项。后端用 kbconfig.effective 合成临时副本，
+   白名单外的键直接丢掉。 */
 const ADV_KEY = "knowtune.chatOpts";
 
 const advEls = () => ({
-  model: $("genModelSel"), temp: $("optTemp"), maxTok: $("optMaxTok"),
-  stream: $("optStream"), turns: $("optTurns"), fusion: $("optFusion"),
+  model: $("genModelSel"), maxTok: $("optMaxTok"),
+  stream: $("optStream"), fusion: $("optFusion"),
   wdense: $("optWdense"), pool: $("optPool"), mmr: $("optMmr"),
-  noRefuse: $("optNoRefuse"), noKbMode: $("noKbMode"),
+  noKbMode: $("noKbMode"),
 });
 
 const advNum = (v) => {
@@ -1029,9 +1019,6 @@ function collectOverrides() {
   const pool = advNum(el.pool.value);
   if (pool !== null) ov["retrieval.fusion.top_k"] = pool;
   if (el.mmr.value !== "") ov["retrieval.mmr.enabled"] = el.mmr.value === "1";
-  if (el.noRefuse.checked) ov["refusal.enabled"] = false;
-  const turns = advNum(el.turns.value);
-  if (turns !== null) ov["chat.history_turns"] = turns;
   return ov;
 }
 
@@ -1040,10 +1027,9 @@ function saveAdv() {
   try {
     localStorage.setItem(ADV_KEY, JSON.stringify({
       model: el.model.value || "", modelCustom: $("genModelCustom")?.value || "",
-      temp: el.temp.value, maxTok: el.maxTok.value,
-      stream: el.stream.checked, turns: el.turns.value, fusion: el.fusion.value,
+      maxTok: el.maxTok.value, stream: el.stream.checked, fusion: el.fusion.value,
       wdense: el.wdense.value, pool: el.pool.value, mmr: el.mmr.value,
-      noRefuse: el.noRefuse.checked, noKbMode: el.noKbMode.value,
+      noKbMode: el.noKbMode.value,
     }));
   } catch (_) { /* 隐私模式下 localStorage 会抛，存不下就算了，不影响提问 */ }
 }
@@ -1052,28 +1038,34 @@ function restoreAdv() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(ADV_KEY) || "{}") || {}; } catch (_) { saved = {}; }
   const el = advEls();
-  el.temp.value = saved.temp ?? "";
   el.maxTok.value = saved.maxTok ?? "";
   el.stream.checked = saved.stream !== false;
-  el.turns.value = saved.turns ?? "";
   el.fusion.value = saved.fusion || "";
   el.wdense.value = saved.wdense ?? "";
   el.pool.value = saved.pool ?? "";
   el.mmr.value = saved.mmr ?? "";
-  el.noRefuse.checked = Boolean(saved.noRefuse);
   el.noKbMode.value = saved.noKbMode || "direct";
   const ci = $("genModelCustom");
   if (ci) ci.value = saved.modelCustom || "";
+  // 老版本存的是空字符串（那一项叫「跟随当前后端」）。默认模型这项已经撤掉，
+  // 首屏迁成明确的「后端::模型」并写回，之后换后端不会再偷偷跟着变。
+  if (!saved.model) {
+    const pv = providerNow();
+    if (pv?.name && pv?.model) {
+      saved.model = genValue(pv.name, pv.model);
+      try { localStorage.setItem(ADV_KEY, JSON.stringify(saved)); } catch (_) {}
+    }
+  }
   // 生成模型要等后端下拉填完才有选项，这里先记下，syncGenModelOptions 里回填
   el.model.dataset.want = saved.model || "";
 }
 
 function resetAdv() {
   const el = advEls();
-  el.temp.value = ""; el.maxTok.value = ""; el.turns.value = "";
+  el.maxTok.value = "";
   el.wdense.value = ""; el.pool.value = "";
   el.fusion.value = ""; el.mmr.value = "";
-  el.noRefuse.checked = false; el.stream.checked = true;
+  el.stream.checked = true;
   const ci = $("genModelCustom");
   if (ci) ci.value = "";
   saveAdv();
@@ -1111,7 +1103,7 @@ function syncGenModelOptions() {
   if (!sel) return;
   const d = state.models || {};
   const cat = d.catalog || [];
-  const want = sel.dataset.want || sel.value;
+  const rawWant = sel.dataset.want || sel.value;
 
   const byProv = new Map();
   cat.forEach((c) => {
@@ -1124,24 +1116,42 @@ function syncGenModelOptions() {
 
   const groups = names.map((n) => {
     const items = byProv.get(n);
-    const body = items.map((c) =>
-      `<option value="${esc(genValue(c.provider, c.model))}">${esc(c.model)}</option>`).join("");
+    // 与站点角色下拉同一套短名规则：显示去厂商前缀 / -Instruct / 全组共有的
+    // 量化尾巴，完整 id 留 title，value 一个字不动（保存读的是 value）。
+    const shorts = items.map((c) => shortModel(String(c.model || "")));
+    const common = commonSuffix(shorts);
+    const labels = shorts.map((s) =>
+      shortModel(common && s.length > common.length ? s.slice(0, -common.length) : s));
+    const counts = new Map();
+    labels.forEach((s) => counts.set(s, (counts.get(s) || 0) + 1));
+    const body = items.map((c, i) => {
+      // 短名撞车时两边都退回全名：只让后一个退回，前一个仍显示短名，
+      // 展开后仍是两个看起来一样、却指向不同模型的选项。
+      const dup = counts.get(labels[i]) > 1;
+      const text = dup ? c.model : labels[i];
+      return `<option value="${esc(genValue(c.provider, c.model))}" title="${esc(c.model)}">${
+        esc(text)}</option>`;
+    }).join("");
     return `<optgroup label="${esc(n)}">${body}</optgroup>`;
   }).join("");
 
-  // "留空"到底跟谁：跟上面那个后端下拉选中的后端。用户在对话页把后端切成 B
-  // 却看到"跟随 A"，选了等于没选，是最容易踩的坑。
-  const pv = providerNow();
-  const baseName = pv?.name || "";
-  const baseModel = pv?.model || "";
-
-  sel.innerHTML =
-    `<option value="">跟随当前后端（${esc(baseName || "未配置")} · ${esc(shortModel(baseModel) || "没配模型")}）</option>`
-    + groups
+  // 不再提供「跟随当前后端 · 默认模型」这一项：选了等于没选，换后端时
+  // 它还会偷偷跟着变。老 localStorage 里那条空值在 restoreAdv() 里一次性
+  // 迁成具体的「后端::模型」，这里只负责渲染，不在每次刷新下拉时改用户选择。
+  const has = (v) => cat.some((c) => genValue(c.provider, c.model) === v);
+  // 迁移出来的模型未必在清单里（比如后端自己的 model 没被加进 models）。
+  // 补一条占位把选中值留住，不然浏览器会退回占位，用户一保存就丢。
+  let legacy = "";
+  if (rawWant && rawWant !== GEN_CUSTOM && !has(rawWant) && rawWant.includes(GEN_SEP)) {
+    const legacyModel = rawWant.split(GEN_SEP)[1] || "";
+    legacy = `<option value="${esc(rawWant)}" title="${esc(legacyModel)}">${
+      esc(shortModel(legacyModel))}（未加入清单）</option>`;
+  }
+  sel.innerHTML = `<option value="" disabled>选择模型…</option>`
+    + groups + legacy
     + `<option value="${GEN_CUSTOM}">＋ 手动输入模型名…</option>`;
 
-  const has = (v) => [...sel.options].some((o) => o.value === v);
-  sel.value = want === GEN_CUSTOM ? GEN_CUSTOM : (has(want) ? want : "");
+  sel.value = rawWant === GEN_CUSTOM ? GEN_CUSTOM : (has(rawWant) || legacy ? rawWant : "");
   sel.dataset.want = "";
   toggleGenCustom(sel.value === GEN_CUSTOM);
 }
@@ -1445,14 +1455,16 @@ async function ask(question) {
     question,
     // 不挂载知识库时 kb_id 必须是 null（不是 0 / ""）：0 会被当成"查一个不存在的库"
     kb_id: state.kbId || null,
-    session_id: state.sessionId,
+    // 后台不存会话：把这一页内存里的对话带过去，轮数/预算由后端 chat.* 配置裁。
+    history: state.history,
     // 平铺目录里选了某个后端的模型 → 后端跟着它走，而不是停在上面那个下拉
     provider: gm.provider || $("providerSel").value || null,
     top_k: $("topKSel").value ? Number($("topKSel").value) : null,
     rerank: $("deepMode").checked ? true : null,
     rerank_model: $("deepMode").checked ? "BAAI/bge-reranker-v2-m3" : null,
     model: pickModel || null,
-    temperature: advNum(opt.temp.value),
+    // 温度由后端按库配置决定（编辑入口在「站点 → 回答行为」）；这里是检索
+    // 调试台，不另开旋钮，不传 temperature 即跟随配置。
     max_tokens: advNum(opt.maxTok.value),
     stream: opt.stream.checked ? null : false,   // 默认流式，只有关掉才需要显式传
     // 不挂载知识库 + 选了「直接问模型」才跳过检索；跨全库检索仍走正常链路
@@ -1549,6 +1561,8 @@ async function ask(question) {
           paint(false);
         } else if (event === "done") {
           paint(true);
+          // 这一问完成后才把问答记进本次对话：下一轮带上它才有指代对象。
+          rememberTurn(question, obj.answer || acc);
           // meta 没带回显（比如老版本服务端）时用 done 里的那份兜底
           if (!state.lastGen && obj.provider) {
             state.lastGen = { provider: obj.provider, model: obj.model || "" };
@@ -1560,10 +1574,6 @@ async function ask(question) {
               if (state.lastGen?.provider) {
                 foot.innerHTML += genTag(state.lastGen);
               }
-            if (obj.message_id) {
-              foot.innerHTML += `<button data-fb="up" title="回答有用">有用</button>` +
-                `<button data-fb="down" title="回答无用，进入待分析队列">无用</button>`;
-            }
             bindFootActions(foot, obj);
           } else if (!obj.refused) {
             const bits = [];
@@ -1614,10 +1624,6 @@ async function ask(question) {
             if (obj.citations?.length) {
               bits.push(`<button data-src="cites">查看 ${obj.citations.length} 条来源</button>`);
             }
-            if (obj.message_id) {
-              bits.push(`<button data-fb="up" title="回答有用">有用</button>` +
-                        `<button data-fb="down" title="回答无用，进入待分析队列">无用</button>`);
-            }
             foot.innerHTML = bits.join("");
             bindCiteBtn(foot, obj);
             bindFeedback(foot, obj);
@@ -1636,7 +1642,7 @@ async function ask(question) {
     state.busy = false;
     $("btnSend").disabled = false;
     loadKb();
-    loadSessions();
+    renderSessions();
   }
 }
 
@@ -1824,7 +1830,7 @@ async function loadKb() {
   renderStatus();
   renderKbList();
   if (state.kbId) await loadDocs();
-  await loadSessions();
+  renderSessions();
   renderCfgSummary();
 }
 
@@ -1845,8 +1851,11 @@ async function selectKb(id) {
   state.status = await api(statusUrl());
   renderStatus();
   await loadDocs();
-  // 每个库有自己的固定会话：换库就是换对话，消息要跟着换
-  await ensureSession(true);
+  // 会话是这一页的内存对话，换库就清掉——别把 A 库的问答喂给 B 库。
+  state.history = [];
+  state.lastCtx = null;
+  renderSessions();
+  renderEmptyChat();
   renderCfgSummary();
   if (state.view === "kb") await renderKbPage();
 }
@@ -1943,33 +1952,16 @@ function askConfirm(messageHTML, opts = {}) {
   });
 }
 
-/* --------------------------------------------------------------- 参数面板 */
+/* --------------------------------------------------------- 参数控件（共用） */
 /*
- * 参数的定义、边界、步长、说明全部由后端 /api/settings 下发，前端只负责渲染
- * 和把新值送回去。以后加一个可调参数，后端注册表加一行即可，这里不用动。
+ * 全局参数抽屉已经退役：每个库在「知识库 → 参数」里持有完整一套值（见
+ * kbconfig.py），再在外面挂一层"全局值"只会让人以为改它能影响所有库。
+ * 但下面这几个控件是**共用的** —— 库参数页每一行都用它渲染，别顺手删了。
  *
- * 交互上有一处刻意的取舍：改动是"边改边生效"（防抖后发 PATCH），但面板不重绘
- * 输入控件——重绘会把光标顶掉，所以落盘只更新行内的值与标记。
- *
- * 数值控件**不用滑杆**：拖动一条 range 很难精确落在 0.35，而阈值的 0.05 之差
+ * 数值控件不用滑杆：拖动一条 range 很难精确落在 0.35，而阈值的 0.05 之差
  * 就是"拒答"与"硬答"的分界。现在是「− 数字框 ＋」按 step 精确走，外加
  * 默认 / 下限 / 上限三个档位一键到位。
  */
-
-const cfgPanel = { data: null, rows: new Map(), timer: null, queue: {}, inflight: false };
-
-/* 右上角的值区：布尔放开关（它本身就是值），枚举的下拉太宽留在下面单独一行，
-   数值只显示当前值——输入在下面那一行，同一行出现两个"50"是纯噪音。 */
-function valueHTML(it) {
-  if (it.kind === "bool") {
-    return `<label class="toggle"><input type="checkbox" data-k="${it.key}"${
-      it.value ? " checked" : ""}><span class="sw"></span>
-      <span class="toggle-label">${it.value ? "开" : "关"}</span></label>`;
-  }
-  if (it.kind === "enum") return "";
-  return `<span class="set-cur">${esc(fmtParamVal(it, it.value))}</span>${
-    it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ""}`;
-}
 
 function fmtParamVal(it, v) {
   if (v === null || v === undefined) return "-";
@@ -2018,282 +2010,6 @@ function numCtlHTML(it, value, disabled, dataAttr, chipAttr = "data-pickk") {
       ${unit}
       <span class="picks">${pickChipsHTML(it, value, chipAttr, it.key, disabled)}</span>
     </div>`;
-}
-
-function findItem(key) {
-  if (!cfgPanel.data) return null;
-  for (const g of cfgPanel.data.groups) {
-    const hit = g.items.find((i) => i.key === key);
-    if (hit) return hit;
-  }
-  return null;
-}
-
-function rowHTML(it) {
-  const marks = [];
-  if (it.from_calibration) marks.push(`<i class="mark cal" title="来自评估集标定结果">标定</i>`);
-  if (it.effect === "reindex") marks.push(`<i class="mark rebuild" title="改后需重新索引才生效">需重建</i>`);
-  if (it.modified && !it.saved) marks.push(`<i class="mark">未保存</i>`);
-
-  let ctl = "";
-  if (it.kind === "enum") {
-    ctl = `<select data-k="${it.key}">${it.options
-      .map((o) => `<option value="${esc(o)}"${o === it.value ? " selected" : ""}>${esc(o)}</option>`)
-      .join("")}</select>`;
-  } else if (it.kind !== "bool") {
-    ctl = numCtlHTML(it, it.value, false, `data-k="${it.key}"`);
-  }
-
-  return `<div class="set-row${it.modified ? " is-mod" : ""}${
-    it.modified && !it.saved ? " is-unsaved" : ""}" data-row="${it.key}">
-    <div class="set-row-top">
-      <span class="set-name">${esc(it.label)}</span>
-      <span class="set-val">${valueHTML(it)}<span class="marks">${marks.join("")}</span></span>
-    </div>
-    ${it.desc ? `<div class="set-desc">${esc(it.desc)}</div>` : ""}
-    ${ctl ? `<div class="set-ctl">${ctl}</div>` : ""}
-  </div>`;
-}
-
-function renderSettings() {
-  const d = cfgPanel.data;
-  if (!d) return;
-  cfgPanel.rows.clear();
-
-  const groups = d.groups.map((g) => {
-    const changed = g.items.filter((i) => i.modified).length;
-    return `<section class="set-group" data-group="${g.id}">
-      <button class="set-group-head" data-ghead="${g.id}">
-        <span class="chev">▶</span><span>${esc(g.label)}</span>
-        <span class="cnt">${changed ? `${changed} 项已改` : ""}</span>
-      </button>
-      <p class="set-group-note">${esc(g.note)}</p>
-      ${g.items.map(rowHTML).join("")}
-    </section>`;
-  }).join("");
-
-  const cal = d.calibration;
-  const calHTML = cal && cal.at
-    ? `<p class="set-group-note" style="padding-top:14px;border-top:1px solid var(--border-soft)">
-         拒答阈值标定于 ${esc(String(cal.at).slice(0, 10))}（${esc(cal.model || "-")}）：
-         score ${cal.min_score} / margin ${cal.min_margin}
-         ${cal.samples_ok ? "" : " · 样本不足，仅供参照"}
-       </p>`
-    : "";
-
-  const fileHTML = `<p class="set-group-note" style="padding-top:4px">
-      ${d.local_file.exists
-        ? `config/local.yaml 已覆盖 ${d.local_file.count} 项`
-        : "config/local.yaml 尚未创建（点「保存」才会写盘）"}
-    </p>`;
-
-  $("drawerBody").innerHTML = navHTML(d) + groups + calHTML + fileHTML;
-  bindSettings();
-  setDirtyNote(d.unsaved.length);
-}
-
-/* 27 个参数铺下来要滚很久。顶部给一组跳转 chip，等于给这份表单做一个目录。 */
-function navHTML(d) {
-  return `<div class="set-nav">${d.groups
-    .map((g) => `<button class="nav-chip" data-jump="${g.id}">${esc(g.label)}</button>`)
-    .join("")}</div>`;
-}
-
-function bindSettings() {
-  const body = $("drawerBody");
-  body.querySelectorAll("[data-row]").forEach((row) => cfgPanel.rows.set(row.dataset.row, row));
-
-  body.querySelectorAll("[data-ghead]").forEach((btn) => {
-    btn.onclick = () => btn.closest(".set-group").classList.toggle("closed");
-  });
-
-  body.querySelectorAll("[data-jump]").forEach((chip) => {
-    chip.onclick = () => {
-      const sec = body.querySelector(`.set-group[data-group="${chip.dataset.jump}"]`);
-      if (!sec) return;
-      sec.classList.remove("closed");  // 跳到收起的组等于跳到空白
-      sec.scrollIntoView({ block: "start", behavior: "smooth" });
-    };
-  });
-
-  // 步进按钮与档位 chip 会随值变化被重建，所以走**事件委托**而不是逐个绑定——
-  // 每刷新一次就重绑一遍，迟早出现"点一下生效两次"。
-  if (!body.dataset.numBound) {
-    body.dataset.numBound = "1";
-    body.addEventListener("click", (e) => {
-      const pick = e.target.closest("[data-pickk]");
-      if (pick) {
-        const it = findItem(pick.dataset.pickk);
-        if (!it) return;
-        const v = it.kind === "int"
-          ? Math.round(Number(pick.dataset.pick)) : Number(pick.dataset.pick);
-        const box = body.querySelector(`input.num[data-k="${it.key}"]`);
-        if (box) box.value = String(v);
-        commitParam(it.key, v);
-        return;
-      }
-      const stepBtn = e.target.closest("[data-step]");
-      if (stepBtn) {
-        const it = findItem(stepBtn.dataset.k);
-        if (!it) return;
-        const v = stepParamVal(it, Number(stepBtn.dataset.step));
-        const box = body.querySelector(`input.num[data-k="${it.key}"]`);
-        if (box) box.value = String(v);
-        commitParam(it.key, v);
-      }
-    });
-  }
-
-  body.querySelectorAll("[data-k]").forEach((el) => {
-    const key = el.dataset.k;
-    const it = findItem(key);
-    if (!it) return;
-    if (el.tagName === "BUTTON") return;   // 步进按钮走上面的委托
-
-    if (it.kind === "bool") {
-      el.onchange = () => {
-        const lab = el.closest(".toggle")?.querySelector(".toggle-label");
-        if (lab) lab.textContent = el.checked ? "开" : "关";
-        commitParam(key, el.checked);
-      };
-      return;
-    }
-
-    if (it.kind === "enum") {
-      el.onchange = () => commitParam(key, el.value);
-      return;
-    }
-
-    // 数字框允许中途是空的，不要在 oninput 里就急着纠错
-    el.onchange = () => {
-      const v = el.value.trim();
-      if (v === "") { el.value = it.value; return; }
-      const n = Number(v);
-      if (!Number.isFinite(n)) { el.value = it.value; return; }
-      commitParam(key, n);
-    };
-  });
-}
-
-/* polite=true 表示"还在拖"，只更新显示，等停手再发请求 */
-function commitParam(key, value, opts = {}) {
-  const it = findItem(key);
-  if (!it) return;
-  it.value = value;
-  it.modified = value !== it.default;
-  it.saved = false;
-  if (key.startsWith("refusal.min_")) it.from_calibration = false;
-  refreshRow(key);
-
-  cfgPanel.queue[key] = value;
-  clearTimeout(cfgPanel.timer);
-  cfgPanel.timer = setTimeout(flushParams, opts.polite ? 260 : 80);
-}
-
-function refreshRow(key) {
-  const it = findItem(key);
-  const row = cfgPanel.rows.get(key);
-  if (!it || !row) return;
-
-  const marks = [];
-  if (it.from_calibration) marks.push(`<i class="mark cal" title="来自评估集标定结果">标定</i>`);
-  if (it.effect === "reindex") marks.push(`<i class="mark rebuild" title="改后需重新索引才生效">需重建</i>`);
-  if (it.modified && !it.saved) marks.push(`<i class="mark">未保存</i>`);
-
-  row.querySelector(".marks").innerHTML = marks.join("");
-  // 数字框就是输入处，不重绘它 —— 重绘会把光标顶掉；只同步上面的值显示
-  const cur = row.querySelector(".set-cur");
-  if (cur) cur.textContent = fmtParamVal(it, it.value);
-  const num = row.querySelector("input.num");
-  if (num && document.activeElement !== num) num.value = String(it.value);
-  const picks = row.querySelector(".picks");
-  // 档位 chip 随当前值变化：当前值已经是"默认"了，就不必再给一个"默认"可点。
-  // 点击走事件委托，所以这里直接换 innerHTML 也不会丢绑定。
-  if (picks) picks.innerHTML = pickChipsHTML(it, it.value, "data-pickk", it.key);
-  row.classList.toggle("is-mod", it.modified);
-  row.classList.toggle("is-unsaved", it.modified && !it.saved);
-}
-
-async function flushParams() {
-  const values = cfgPanel.queue;
-  cfgPanel.queue = {};
-  const keys = Object.keys(values);
-  if (!keys.length || cfgPanel.inflight) {
-    if (keys.length) { cfgPanel.queue = { ...values, ...cfgPanel.queue }; }
-    return;
-  }
-  cfgPanel.inflight = true;
-  try {
-    const r = await api("/api/settings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ values }),
-    });
-    const unsaved = new Set(r.unsaved || []);
-    cfgPanel.data.groups.forEach((g) => g.items.forEach((it) => {
-      if (it.key in r.applied) it.saved = !unsaved.has(it.key);
-    }));
-    keys.forEach(refreshRow);
-    setDirtyNote((r.unsaved || []).length);
-    // 这几项会改变侧栏状态与顶部角标，改完要让它们跟上；其余参数没必要
-    // 每次都重拉一遍文档列表
-    if (keys.some((k) => k.startsWith("refusal.") || k === "generation.provider"
-      || k === "retrieval.rerank.enabled" || k === "retrieval.rerank.model")) {
-      loadKb().catch(() => {});
-    }
-  } catch (err) {
-    // 校验失败必须回拉真值：前端已经把界面改成新值了，不回拉就会显示一个
-    // 后端根本没接受的状态——比不响应更危险。
-    alert(err.message);
-    cfgPanel.queue = {};
-    await refreshSettings().catch(() => {});
-  } finally {
-    cfgPanel.inflight = false;
-    if (Object.keys(cfgPanel.queue).length) flushParams();
-  }
-}
-
-function setDirtyNote(n) {
-  const el = $("dirtyNote");
-  if (!el) return;
-  if (!cfgPanel.data) { el.textContent = ""; return; }
-  el.className = "dirty-note" + (n ? " warn" : " ok");
-  el.textContent = n ? `${n} 项改动未保存` : "与生效配置一致";
-}
-
-async function refreshSettings() {
-  cfgPanel.data = await api("/api/settings");
-  renderSettings();
-}
-
-async function openSettings() {
-  $("scrim").hidden = false;
-  $("drawer").hidden = false;
-  try {
-    await refreshSettings();
-  } catch (err) {
-    $("drawerBody").innerHTML = `<p class="hint">参数加载失败：${esc(err.message)}</p>`;
-  }
-}
-
-function closeSettings() {
-  $("drawer").hidden = true;
-  $("scrim").hidden = true;
-}
-
-async function settingsAction(path, okPrefix) {
-  const btn = $("btnCfgSave");
-  btn.disabled = true;
-  try {
-    const r = await api(path, { method: "POST" });
-    await refreshSettings();
-    await loadKb();
-    alert(`${okPrefix}：${r.message || "完成"}`);
-  } catch (err) {
-    alert(err.message);
-  } finally {
-    btn.disabled = false;
-  }
 }
 
 /* ------------------------------------------------------------------ 事件 */
@@ -3239,7 +2955,8 @@ $("kbSel").onchange = async (e) => {
     state.kbCfgDraftFor = null;
     state.kbDetail = null;
     state.docs = [];
-    state.sessionId = null;
+    state.history = [];
+    state.lastCtx = null;
     renderKbList();
     renderDocs();
     renderSessions();
@@ -3268,6 +2985,7 @@ $("providerSel").addEventListener("change", (e) => {
   $("genModelSel").value = "";
   syncGenModelOptions();  saveAdv();
   renderCfgSummary();
+  renderFootGen();  // 侧栏那行跟着下拉即时变，不等下一次 /api/status
 });
 
 /* 拿对话页当前选中的后端单独测一次翻译。
@@ -3304,11 +3022,11 @@ $("deepMode").addEventListener("change", () => renderCfgSummary());
 
 /* 高级参数：任何一处改动都存下来并刷新摘要。逐个绑定而不是委托到整个弹层，
    是因为这些控件散在 <details> 里，委托容易把 summary 的展开也当成改动。 */
-["optTemp", "optMaxTok", "optStream", "optTurns", "optFusion",
- "optWdense", "optPool", "optMmr", "optNoRefuse"].forEach((id) => {
-  const el = $(id);
-  if (el) el.addEventListener("change", () => { saveAdv(); renderCfgSummary(); });
-});
+["optMaxTok", "optStream", "optFusion", "optWdense", "optPool", "optMmr"]
+  .forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", () => { saveAdv(); renderCfgSummary(); });
+  });
 // 生成模型：选到"手动输入"就露出输入框；选到某个后端的模型，把上面的后端
 // 下拉一起带过去——否则界面显示"用 A 后端"，实际却拿 B 后端的模型名去请求。
 $("genModelSel").addEventListener("change", () => {
@@ -3328,37 +3046,36 @@ $("noKbMode").addEventListener("change", () => {
 });
 $("btnAdvReset").onclick = resetAdv;
 
-/* ------------------------------------------------------------ 参数抽屉 */
+/* ------------------------------------------------------------ 抽屉与快捷键 */
+/*
+ * 全局参数抽屉已经退役（见上面「参数控件」那段）。现在参数只有两个落点：
+ *   · 每个库一套 —— 知识库页的「参数」栏目；
+ *   · 出厂默认 —— config/default.yaml，或直接 PATCH /api/settings。
+ * 所以这里只剩提示词抽屉的遮罩、以及把 Alt+, 还给「对话配置」。
+ */
 
-$("btnSettings").onclick = () => { toggleCfgPop(false); openSettings(); };
-$("btnSettingsFoot").onclick = openSettings;
-$("drawerClose").onclick = closeSettings;
-$("scrim").onclick = closeSettings;
-$("btnCfgSave").onclick = () => settingsAction("/api/settings/save", "保存");
-$("btnCfgReset").onclick = async () => {
-  if (await askConfirm("把所有参数恢复成出厂值？这一步不会写盘，点「保存」才生效。",
-      { title: "恢复默认参数", okLabel: "恢复默认" })) {
-    settingsAction("/api/settings/reset", "恢复默认");
-  }
+$("scrim").onclick = () => {
+  if (!$("promptDrawer").hidden) closePromptDrawer();
 };
-$("btnCfgReload").onclick = () => settingsAction("/api/settings/reload", "重读磁盘");
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("promptDrawer").hidden) closePromptDrawer();
-  if (e.key === "Escape" && !$("drawer").hidden) closeSettings();
   if (e.key === "Escape" && !$("cfgPop").hidden) toggleCfgPop(false);
-  // Alt+, 开参数面板。输入框里也生效 —— 想调阈值的人未必先点空白处。
+  // Alt+, 开「对话配置」。顶栏那颗按钮的 title 一直这么写着，以前却接到了
+  // 全局参数抽屉上 —— 键盘和鼠标打开的是两个面板，这个不叫快捷键。
   if (e.altKey && (e.key === "," || e.code === "Comma")) {
     e.preventDefault();
-    if ($("drawer").hidden) openSettings();
-    else closeSettings();
+    // 这个浮层挂在聊天页顶栏下面，在别的页里弹出来会是一个没有锚点的空盒子
+    if (state.view === "chat") toggleCfgPop();
   }
 });
 
 document.addEventListener("click", (e) => {
+  // 检索调试面板里的「调整」：从前开全局抽屉，现在直接落到本库参数页 ——
+  // 那条调试信息本来就是"这个库这一问怎么检的"，改也该改这个库。
   if (e.target.closest("[data-open-settings]")) {
     e.preventDefault();
-    openSettings();
+    setView("kb", { tab: "params" });
   }
 });
 
@@ -3391,6 +3108,8 @@ const VIEW_BOX = { home: "viewHome", chat: "viewChat", kb: "viewKb",
 
 function setView(name, opts = {}) {
   if (!VIEW_BOX[name]) name = "chat";
+  // 系统资源的 5 秒轮询只在模型页有意义，切走即停。
+  if (name !== "models") stopSysRes();
   state.view = name;
   $("app").dataset.view = name;
   Object.entries(VIEW_BOX).forEach(([key, id]) => { $(id).hidden = key !== name; });
@@ -3498,7 +3217,11 @@ function dotOf(status) {
    和刚刚测的"就绪"根本不是一回事。 */
 function agoText(ts) {
   if (!ts) return "";
-  const s = Math.max(0, (Date.now() / 1000) - Number(ts));
+  // 后端给的是 epoch 秒。万一下次换成 ISO 字符串，这里会算出 NaN 并在界面上
+  // 打印"NaN 天前"——宁可整段不显示，也别输出这种东西。
+  const n = Number(ts);
+  if (!Number.isFinite(n)) return "";
+  const s = Math.max(0, (Date.now() / 1000) - n);
   if (s < 60) return "刚刚";
   if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
   if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
@@ -3569,6 +3292,7 @@ async function renderHome() {
     box.innerHTML = `<div class="page"><p class="empty-tip">后端未就绪：${esc(err.message)}</p></div>`;
     return;
   }
+  renderFootOverall();
 
   const a = d.assets;
   const h = d.health;
@@ -3734,7 +3458,6 @@ async function renderKbPage(tab) {
       <button data-kbtab="params" class="${state.kbTab === "params" ? "active" : ""}">参数</button>
       <button data-kbtab="docs" class="${state.kbTab === "docs" ? "active" : ""}">内容<span class="count">${d.stats.docs}</span></button>
       <button data-kbtab="search" class="${state.kbTab === "search" ? "active" : ""}">检索</button>
-      <button data-kbtab="sessions" class="${state.kbTab === "sessions" ? "active" : ""}">会话<span class="count">${d.stats.sessions}</span></button>
     </div>
     <div id="kbPane"><p class="empty-tip">加载中…</p></div>
   </div>`;
@@ -3766,7 +3489,6 @@ async function renderKbPane() {
   if (state.kbTab === "info") return renderKbInfoPane();
   if (state.kbTab === "docs") return renderKbDocs();
   if (state.kbTab === "search") return renderKbSearch();
-  if (state.kbTab === "sessions") return renderKbSessions();
   return renderKbParamsPane();
 }
 
@@ -3893,6 +3615,14 @@ async function openKbInfo(kb) {
  *   2. 分块类参数保存后自动重建本库索引（不然改了等于没改）。
  */
 
+/* 这一页只回答"这个库的资料怎么切、怎么检索"。拒答、生成、会话是问答行为，
+   已经挪到对话配置浮层；它们仍按库存储，所以保存时整份草稿照旧提交，
+   这里只是不把三组不属于知识库的旋钮摆出来。 */
+const KB_PAGE_GROUPS = new Set(["chunking", "recall", "fusion", "rerank"]);
+const kbVisibleGroups = (data) => (data?.groups || []).filter((g) => KB_PAGE_GROUPS.has(g.id));
+const kbVisibleKeys = (data) => new Set(
+  kbVisibleGroups(data).flatMap((g) => g.items.map((it) => it.key)));
+
 function kbFind(key) {
   const data = state.kbCfg;
   if (!data) return null;
@@ -3916,7 +3646,9 @@ function kbText(it, v) {
 /* 未保存的改动。保存按钮的可用状态、行高亮、组上的"N 项已改"都靠它。 */
 function kbDirty() {
   const base = state.kbBase || {};
-  return Object.keys(state.kbDraft).filter((k) => state.kbDraft[k] !== base[k]);
+  const visible = kbVisibleKeys(state.kbCfg);
+  return Object.keys(state.kbDraft).filter(
+    (k) => visible.has(k) && state.kbDraft[k] !== base[k]);
 }
 
 /* 组标题上的一行摘要：折叠着也能看出这个库是什么口径。
@@ -3945,19 +3677,12 @@ function kbRowHTML(it) {
     const STRATEGY = { size: "按长度打包", heading: "按章节切", paragraph: "按段落切" };
     const labelOf = (o) => {
       if (it.key === "chunking.strategy") return STRATEGY[o] || o;
-      if (it.key === "generation.provider") {
-        const p = state.models?.providers?.find((x) => x.name === o);
-        return p ? `${o} · ${shortModel(p.model)}` : o;
-      }
       return o;
     };
     ctl = `<select data-kbctl="${it.key}">${
       it.options.map((o) => `<option value="${esc(o)}"${o === v ? " selected" : ""}>${
         esc(labelOf(o))}</option>`).join("")
     }</select>`;
-    if (it.key === "generation.provider") {
-      ctl += `<button class="mini" data-kbnewmodel="1" title="在模型服务里新增一个后端，回来就能选">＋ 新增模型</button>`;
-    }
   } else {
     ctl = numCtlHTML(it, v, false, `data-kbctl="${it.key}"`, "data-kbpickk");
   }
@@ -4001,9 +3726,10 @@ function paintKbParams() {
   if (!pane || !data) return;
   const dirty = kbDirty();
   const docs = state.kbDetail?.stats?.docs || 0;
-  const allOpen = data.groups.every((g) => state.kbOpen[g.id]);
+  const shown = kbVisibleGroups(data);
+  const allOpen = shown.every((g) => state.kbOpen[g.id]);
 
-  const groups = data.groups.map((g) => {
+  const groups = shown.map((g) => {
     const open = !!state.kbOpen[g.id];
     const n = g.items.filter((it) => dirty.includes(it.key)).length;
     return `<section class="card kb-group${open ? " open" : ""}">
@@ -4027,6 +3753,8 @@ function paintKbParams() {
         <span class="aside">独立一套 · 改全局不影响本库</span>
       </div>
       <p class="hint">
+        这里只管这个库的切块与检索口径。拒答、生成、会话参数在「站点 → 回答行为」，
+        按站点主库保存，前台网站与调试对话共用。<br>
         带「重建」标记的分块参数保存后重建本库索引${docs ? `（当前 ${docs} 篇）` : ""}；
         嵌入模型系统级：${esc(data.embedding.model)} @ ${data.embedding.dim}d。
       </p>
@@ -4097,18 +3825,11 @@ function paintKbParams() {
     };
   });
 
-  pane.querySelectorAll("[data-kbnewmodel]").forEach((btn) => {
-    btn.onclick = async () => {
-      if (!state.models) await loadModels();
-      openModelEditor(null);
-    };
-  });
-
   $("kbSave").onclick = saveKbParams;
   $("kbReset").onclick = resetKbParams;
   $("kbToggleAll").onclick = () => {
-    const open = !data.groups.every((g) => state.kbOpen[g.id]);
-    data.groups.forEach((g) => { state.kbOpen[g.id] = open; });
+    const open = !shown.every((g) => state.kbOpen[g.id]);
+    shown.forEach((g) => { state.kbOpen[g.id] = open; });
     paintKbParams();
   };
 }
@@ -4148,17 +3869,28 @@ async function saveKbParams() {
 
 async function resetKbParams() {
   if (!(await askConfirm(
-      "把这个库的参数全部恢复成系统默认值？<br>（分块参数若与现在不同，会触发一次重建索引）",
+      "只把这个库的分块与检索参数恢复默认，回答、拒答、会话参数保持不动？<br>"
+      + "（分块参数若与现在不同，会触发一次重建索引）",
       { title: "恢复默认参数", okLabel: "恢复默认" }))) return;
+  // 整份提交：只把这一页可见的键换成默认值，隐藏三组照旧带回。走 DELETE 会
+  // 把回答/会话也一起清掉——那三组现在归对话配置管，不在这里顺手重置。
+  const values = { ...state.kbDraft };
+  for (const g of kbVisibleGroups(state.kbCfg)) {
+    for (const it of g.items) values[it.key] = it.default ?? it.value;
+  }
   try {
-    const r = await api(`/api/kb/${state.kbId}/config`, { method: "DELETE" });
+    const r = await api(`/api/kb/${state.kbId}/config`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ values, replace: true }),
+    });
     state.kbCfg = r.snapshot;
     state.kbBase = { ...(r.snapshot.values || {}) };
     state.kbDraft = { ...state.kbBase };
     await loadKb();
     await renderKbPage();
     followReindex(r.reindex, state.kbName || `库 #${state.kbId}`);
-    if (!r.reindex?.task_id) toast("已恢复为系统默认值");
+    if (!r.reindex?.task_id) toast("分块与检索参数已恢复默认");
   } catch (err) {
     alert(err.message);
   }
@@ -4472,178 +4204,6 @@ function showHitText(cid) {
     null, { ok: false, wide: true });
 }
 
-/*
- * 会话列表。两个作用域内的变量配合这一屏：
- *   kbSessionSel   —— 当前勾中的会话 id
- *   kbSessionsShown—— 本次渲染了多少条（受接口 200 上限约束）
- * 都放模块作用域而不是 state：它们只是这一屏的临时选择，切栏目就该作废，
- * 不值得跟全局状态活得一样久。
- */
-let kbSessionSel = new Set();
-let kbSessionsShown = 0;
-
-async function renderKbSessions() {
-  const pane = $("kbPane");
-  if (!pane) return 0;
-  // 一次取到接口的 200 上限。"全选"必须是真的全选：列表默认只给 50 条，
-  // 那时点全选删掉的是"最近 50 条"，用户以为清空了，翻下去还剩一堆。
-  const list = await api(`/api/sessions?kb_id=${state.kbId}&limit=200`).catch(() => []);
-  const capped = list.length >= 200;
-  kbSessionSel = new Set();
-  kbSessionsShown = list.length;
-  if (!list.length) {
-    pane.innerHTML = `<div class="card"><p class="empty-tip">这个库还没有会话。</p></div>`;
-    return 0;
-  }
-  const meta = new Map(list.map((s) =>
-    [s.id, { title: s.title || "未命名", n: Number(s.messages || 0) }]));
-
-  pane.innerHTML = `<div class="card">
-    <div class="card-head"><h3>会话 ${list.length}${capped ? "+" : ""}</h3>
-      <span class="aside">删除只清掉对话记录，文档与索引不受影响</span></div>
-    <div class="bulk-bar">
-      <label class="pick"><input type="checkbox" id="sessAll"><span>全选</span></label>
-      <span class="bulk-txt" id="sessSelTxt">未选择</span>
-      <span class="bulk-acts">
-        <button class="mini" id="sessSelNone" disabled>取消选择</button>
-        <button class="mini del" id="sessDelete" disabled>删除选中</button>
-      </span>
-    </div>
-    ${list.map((s) => `
-      <div class="doc-row sess-row">
-        <label class="pick"><input type="checkbox" data-pick="${esc(s.id)}"></label>
-        <span class="t" title="${esc(s.title || "未命名")}">${esc(s.title || "未命名")}</span>
-        <span class="n">${s.messages} 条</span>
-        <span class="time n">${esc(String(s.updated_at || "").replace("T", " ").slice(5, 16))}</span>
-        <span class="acts">
-          <button class="mini" data-sid="${esc(s.id)}">打开</button>
-          <button class="mini del" data-del="${esc(s.id)}"
-            data-title="${esc(s.title || "未命名")}" data-n="${Number(s.messages || 0)}">删除</button>
-        </span>
-      </div>`).join("")}
-    ${capped ? `<p class="hint u-mt10">只列最近 200 条，「全选」也只覆盖这 200 条。</p>` : ""}
-  </div>`;
-
-  const all = $("sessAll");
-  const txt = $("sessSelTxt");
-  const btnDel = $("sessDelete");
-  const btnNone = $("sessSelNone");
-  const sync = () => {
-    const n = kbSessionSel.size;
-    let msgs = 0;
-    kbSessionSel.forEach((id) => { msgs += (meta.get(id) || {}).n || 0; });
-    txt.textContent = n ? `已选 ${n} 条 · ${msgs} 条消息` : "未选择";
-    btnDel.disabled = n === 0;
-    btnNone.disabled = n === 0;
-    all.checked = n > 0 && n === list.length;
-    all.indeterminate = n > 0 && n < list.length;   // 半选：勾了一部分，别显示成"全没勾"
-  };
-
-  pane.querySelectorAll("[data-pick]").forEach((cb) => {
-    cb.onchange = () => {
-      if (cb.checked) kbSessionSel.add(cb.dataset.pick);
-      else kbSessionSel.delete(cb.dataset.pick);
-      sync();
-    };
-  });
-  all.onchange = () => {
-    list.forEach((s) => {
-      if (all.checked) kbSessionSel.add(s.id); else kbSessionSel.delete(s.id);
-    });
-    pane.querySelectorAll("[data-pick]").forEach((cb) => { cb.checked = all.checked; });
-    sync();
-  };
-  btnNone.onclick = () => {
-    kbSessionSel.clear();
-    pane.querySelectorAll("[data-pick]").forEach((cb) => { cb.checked = false; });
-    sync();
-  };
-  btnDel.onclick = () => bulkRemoveSessions(meta);
-
-  pane.querySelectorAll("[data-sid]").forEach((btn) => {
-    btn.onclick = async () => {
-      setView("chat");
-      await openSession(btn.dataset.sid);
-    };
-  });
-  pane.querySelectorAll("[data-del]").forEach((btn) => {
-    btn.onclick = () => removeSession(btn.dataset.del, btn.dataset.title, Number(btn.dataset.n));
-  });
-  sync();
-  return list.length;
-}
-
-/* 批量删。确认框里必须给出"多少条消息"，不是只说"多少条会话"——
-   十条空会话和十条长对话的代价差几十倍，光看条数没法判断。 */
-async function bulkRemoveSessions(meta) {
-  const ids = [...kbSessionSel];
-  if (!ids.length) return;
-  let msgs = 0;
-  ids.forEach((id) => { msgs += (meta.get(id) || {}).n || 0; });
-  const ok = await askConfirm(
-    `选中的 <b>${ids.length}</b> 条会话、共 <b>${msgs}</b> 条消息会被删掉，无法恢复。`
-    + `<span class="del-keep" style="display:block;margin-top:8px">`
-    + `文档、chunk 与索引不受影响；如果其中正好是当前聊天用的那条，删完会自动换一条。</span>`,
-    { title: "批量删除会话", okLabel: `删除 ${ids.length} 条` });
-  if (!ok) return;
-
-  const hadCurrent = ids.includes(state.sessionId);
-  let res;
-  try {
-    res = await api("/api/sessions/bulk-delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids }),
-    });
-  } catch (err) {
-    toast(err.message || "批量删除失败", "err");
-    return;
-  }
-  if (res.failed && res.failed.length) {
-    toast(`删掉 ${res.deleted} 条，${res.failed.length} 条失败（可能已在别处删掉了）`, "err");
-  } else {
-    toast(`已删除 ${res.deleted} 条会话（${res.messages} 条消息）`);
-  }
-  if (hadCurrent) await ensureSession(true);
-  // 用"渲染条数 - 删掉条数"而不是重绘后的条数：列表被 200 上限截断时，
-  // 重绘出来还是 200，那个数不是真实剩余。
-  let left = Math.max(0, kbSessionsShown - res.deleted);
-  if (hadCurrent && left === 0) left = 1;   // 当前会话被删且本库已空，服务端会补建一条
-  await renderKbSessions();
-  syncSessionTabCount(left);
-}
-
-/* 删一条会话。两条理由让人在这里停一下再点：
-   ① 消息是 CASCADE 删掉的，连引用和溯源标记一起没，没有回收站；
-   ② 后台是「每库一条固定会话」，删掉当前这条，聊天页马上会被重建出
-      一条空会话 —— 看起来像"删了个寂寞"，实际是旧记录真的没了。 */
-async function removeSession(id, title, msgs) {
-  const ok = await askConfirm(
-    `会话「<span dir="auto">${esc(title)}</span>」里的 ${msgs} 条消息会一起删掉，无法恢复。`,
-    { title: "删除会话", okLabel: "删除" });
-  if (!ok) return;
-  const wasCurrent = id === state.sessionId;
-  try {
-    await api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
-  } catch (err) {
-    toast(err.message || "删除失败", "err");
-    return;
-  }
-  toast(`已删除「${title}」`);
-  if (wasCurrent) await ensureSession(true);   // 服务端会重建一条空会话
-  let left = Math.max(0, kbSessionsShown - 1);
-  if (wasCurrent && left === 0) left = 1;      // 删的就是最后一条，服务端补建了一条
-  await renderKbSessions();
-  syncSessionTabCount(left);
-}
-
-/* tab 上那个计数是从 detail 里带的，删完不重绘整页就得自己跟一下，
-   否则卡片写"会话 23"、标签还挂着 24。 */
-function syncSessionTabCount(left) {
-  if (state.kbDetail?.stats) state.kbDetail.stats.sessions = left;
-  const cnt = document.querySelector('[data-kbtab="sessions"] .count');
-  if (cnt) cnt.textContent = String(left);
-}
 
 /* 库的基本信息现在在知识库页的「信息」栏目里改（renderKbInfoPane），
    参数在旁边的「参数」栏目 —— 两件事各归各位，不再塞进同一个弹窗。 */
@@ -5120,35 +4680,116 @@ function modelPick(p) {
     </label>`;
 }
 
-/* 本地模型那一行：启没启、占哪个端口，以及一颗按钮。
-   这是重构后的核心交互——以前这里给的是一段"照抄的命令"，用户得自己开终端；
-   现在按钮直接起 llama.cpp，端口和 gguf 路径都从配置里读。 */
-function localModelsRow(p) {
-  const models = (p.models || []).filter((m) => m.local);
-  if (!models.length) return "";
-  return `<div class="local-models">${models.map((m) => {
-    // 卡头那行已经是端点地址（models.yaml 里的 base_url）。只有实例实际跑在
-    // 别的端口（配置端口被占时自动让位）才多给一行「直连」，否则同一串地址
-    // 会在卡上出现两遍。没启动时也不必补：地址本来就不随进程变化。
-    const direct = m.running_url && m.running_url !== (p.base_url || "")
-      ? m.running_url : "";
-    return `
-    <div class="lm-row">
-      <i class="dot ${m.state === "running" ? "ok" : m.state === "starting" ? "warn" : "off"}"></i>
-      <b class="ell" title="${esc(m.path || "")}">${esc(m.label)}</b>
-      <span class="hint">${esc(m.port ? `:${m.port}` : "端口自动")}${
-        m.context ? ` · ${m.context} ctx` : ""}</span>
-      <span class="sp"></span>
-      ${m.state === "running"
-        ? `<button class="mini" data-lmact="stop" data-name="${esc(p.name)}" data-model="${esc(m.id)}">停止</button>`
-        : `<button class="mini" data-lmact="start" data-name="${esc(p.name)}" data-model="${esc(m.id)}">启动</button>`}
-      <span class="hint">${esc(m.state === "running" ? "运行中" : m.state === "starting" ? "启动中" : "未启动")}</span>
-    </div>${direct ? `<div class="gw-line">
-      <span class="hint">实跑在</span>
-      <code>${esc(direct)}</code>
-      <button class="mini" data-copy="${esc(direct)}">复制</button>
-    </div>` : ""}`;
-  }).join("")}</div>`;
+/* 本地模型：扫描出来的东西，自己挑，挑中的摆成一张清单。
+ *
+ * 这一节原来跟着外部模型学：端点是可以新建/编辑/删除的实体，里面有地址、密钥、
+ * 提示词、模型清单。可本机跑 llama.cpp 的地址从来只有 `http://127.0.0.1:端口`，
+ * 端口是启动时自己挑的，密钥不存在，提示词在站点页配——那套端点管理在这里
+ * 一条都用不上，摆着只会让人以为"本地也得先建一个端点"。
+ *
+ * 所以在本地这一节里「端点」这个概念直接消失，只剩三件事：
+ *   扫描（磁盘上有什么）→ 挑（加进清单 / 移出）→ 启动 + 测联通。
+ * 清单不分组：一个端点一条端口，端口本来就写在行里，分组只会多一层要读的框。
+ *
+ * 「当前用哪个模型」不再是一颗按钮。本机同一时刻只有一个进程在吃显存，起了
+ * 哪个就是用哪个——后端在 start 时会把端点 model 改成它。再挂一颗「设为当前」
+ * 只会让人以为"配置里选一个"和"实际在跑的那个"可以是两回事，而它们不是。
+ */
+function localTable(list) {
+  const rows = [];
+  list.forEach((p) => (p.models || [])
+    .filter((m) => m.local)
+    .forEach((m) => rows.push({ p, m })));
+  return `<div class="lm-flat">${
+    rows.map(({ p, m }) => localItem(p, m)).join("")}</div>`;
+}
+
+/* 一个模型文件一行。
+ *
+ * 第二行那串 `:8097 · 4096 ctx · 4466 MB` 是这一节真正的信息量所在：本地模型
+ * 只有三件事会出事——端口被占、上下文开太大、文件装不进显存。三样并排写出来，
+ * 出问题的时候用户第一眼看的就是这里，而不是去翻编辑弹窗。
+ */
+function localItem(p, m) {
+  const st = m.state || "unknown";
+  const running = st === "running";
+  const starting = st === "starting";
+  const stalled = st === "stalled";
+  const waited = Number(m.waited_s || 0);
+  const stateText = running ? "运行中"
+    : starting ? (waited ? `启动 ${waited}s` : "启动中")
+    : stalled ? `卡住 ${Math.max(1, Math.floor(waited / 60))}m`
+    : "未启动";
+  const dotCls = running ? "ok" : starting ? "warn" : stalled ? "err" : "off";
+  const act = (running || starting || stalled)
+    ? `<button class="mini" data-lmact="stop" data-name="${esc(p.name)}" data-model="${esc(m.id)}">${running ? "停止" : starting ? "取消" : "停止"}</button>`
+    : `<button class="mini" data-lmact="start" data-name="${esc(p.name)}" data-model="${esc(m.id)}">启动</button>`;
+  const meta = [
+    m.port ? `:${m.port}` : "端口自动",
+    m.context ? `${m.context} ctx` : "",
+    m.size_mb ? `${m.size_mb} MB` : "",
+  ].filter(Boolean).join(" · ");
+  // 实例实际跑在别的端口（配置端口被占时自动让位）：多一行直连，不然同一串
+  // 地址在头上和行里出现两遍；没起时不必补——地址本来就不随进程变化。
+  const direct = m.running_url && m.running_url !== (p.base_url || "") ? m.running_url : "";
+  return `<div class="lm-item${running ? " is-running" : ""}">
+    <i class="dot ${dotCls}"></i>
+    <div class="lm-item-main">
+      <div class="lm-item-name">
+        <b class="ell" title="${esc(m.path || m.label)}">${esc(m.label)}</b>
+      </div>
+      <div class="lm-item-meta">${esc(meta)}</div>
+      ${direct ? `<div class="lm-item-meta">实跑在 <code>${esc(direct)}</code></div>` : ""}
+    </div>
+    <span class="lm-item-state ${dotCls}">${esc(stateText)}</span>
+    ${act}
+  </div>`;
+}
+
+/* 卡片底部那句「通不通」。
+ *
+ * 实例状态和端点探测是两条独立信息，会打架：刚点启动，实例是「启动中」，
+ * 而探测缓存里还躺着上一轮的「连接超时」。两行一起摆出来，用户根本没法判断
+ * 到底起没起。规则只有一条——**实例正在启动时，探测结论让位**，因为那条结论
+ * 描述的时刻已经过去了。
+ */
+function statusNote(p) {
+  const ls = (p.models || []).filter((m) => m.local);
+  const starting = ls.find((m) => m.state === "starting");
+  const stalled = ls.find((m) => m.state === "stalled");
+  const running = ls.find((m) => m.state === "running");
+  if (starting || stalled) {
+    const m = starting || stalled;
+    const waited = Number(m.waited_s || 0);
+    // 不重复模型名和秒数：下拉里写着是哪个模型，左边那行写着等了多少秒。
+    // 这里只补一件行里放不下的事——接下来它会自己好，还是得人来处理。
+    return `<div class="msg svc-note"><i class="dot ${starting ? "warn" : "err"}"></i>
+      <span class="txt">${starting
+        ? `正在读权重，端口 :${m.port} 通了会自动可用`
+        : `进程卡在加载：端口 :${m.port} 已经 ${Math.max(1, Math.round(waited / 60))} 分钟没通。点「停止」再启动，还不行就看日志`}</span></div>`;
+  }
+  if (running && p.status !== "ok" && p.status !== "mock") {
+    // 实例在跑、端点却探测失败：多半是刚起来，探测缓存还是启动前那次。
+    // 行里已经写着「运行中 :8097」，这句不再重复端口和"实例在跑"——只用
+    // 一句话说清这条结论是从哪来的、下一步点哪儿。
+    const why = (!p.status || p.status === "unknown")
+      ? "启动后还没探测，点 ⟳ 测一次"
+      : `上次探测没通：${statusShort(p)}。多半是启动前的旧结论，点 ⟳ 重测`;
+    return `<div class="msg svc-note"><i class="dot warn"></i>
+      <span class="txt">${esc(why)}</span></div>`;
+  }
+  // 实例根本没起，探测却报"连接超时"——端口当然没响应，因为没人监听。
+  // 这句话会把用户引向防火墙、网络配置，唯独不指向"你还没点启动"。
+  const idle = ls.length > 0 && ls.every((m) => m.state !== "running"
+    && m.state !== "starting" && m.state !== "stalled");
+  if (idle && p.status !== "ok" && p.status !== "mock") {
+    const ever = ls.some((m) => m.state === "stopped");
+    return `<div class="msg svc-note"><i class="dot"></i>
+      <span class="txt">${ever ? "实例已退出" : "实例还没启动"}，点「启动」后自动探测</span></div>`;
+  }
+  return `<div class="msg svc-note"><i class="dot ${dotOf(p.status)}"></i>
+    <span class="txt">${esc(statusShort(p))}</span>
+    ${p.checked_at ? `<span class="ago">${agoText(p.checked_at)}</span>` : ""}</div>`;
 }
 
 function statusShort(p) {
@@ -5177,7 +4818,6 @@ function modelCard(p, total, d) {
       <header>
         <i class="dot ${dotOf(p.status)}"></i>
         <b class="ell">${esc(p.name)}</b>
-        <span class="badge ${p.local ? "local" : "cloud"}">${p.local ? "本地" : "云端"}</span>
         <span class="sp"></span>
         <button class="icon-btn" data-mact="probe" data-name="${esc(p.name)}"
           title="测试联通：先拉 /models，再真发一次一句话，能出字才算通">⟳</button>
@@ -5192,16 +4832,18 @@ function modelCard(p, total, d) {
       ${p.local || !p.key_present ? "" : `<div class="url">密钥 ${
         d && d.keys_persisted ? "已存本机（密文）" : "仅本次会话"}</div>`}
       ${modelPick(p)}
-      ${localModelsRow(p)}
-      <div class="msg"><i class="dot ${dotOf(p.status)}"></i>
-        <span class="txt">${esc(statusShort(p))}</span>
-        ${p.checked_at ? `<span class="ago">${agoText(p.checked_at)}</span>` : ""}</div>
+      ${p.used_by && p.used_by.length
+        ? `<div class="model-usage">使用中：${esc(p.used_by.join(" · "))}</div>` : ""}
+      ${statusNote(p)}
       ${p.ready ? "" : `<div class="miss">${esc(p.ready_reason || "字段不全")}</div>`}
     </article>`;
 }
 
-function modelCards(d) {
-  return d.providers.map((p) => modelCard(p, d.providers.length, d)).join("");
+/* 一组端点。分开传 list 而不是从 d.providers 里自己筛：本地和外部现在各占
+   一节，谁调用谁决定放哪几个——筛的条件只写在一处，卡片本身不必知道自己是
+   "本地"还是"外部"。 */
+function modelCards(list, total, d) {
+  return list.map((p) => modelCard(p, total, d)).join("");
 }
 
 /* 固定 API 入口。本地实例一个模型一个端口，让外部程序去记 8090/8091 是不现实
@@ -5242,7 +4884,6 @@ function gatewayCard(g) {
       <button class="mini" data-copy="${esc(value)}">复制</button>
     </div>`;
   const chips = provs.length > 1 ? `<div class="gw-chips" id="gwChips">
-      <span class="hint">按后端看示例</span>
       ${provs.map((x) => `<button type="button"
         class="gw-chip${pick && x.name === pick.name ? " active" : ""}"
         data-gwpick="${esc(x.name)}"
@@ -5253,8 +4894,7 @@ function gatewayCard(g) {
   const curl = gwCurl(g.chat_url, model);
   return `<div class="card gateway-card">
     <div class="kb-actions">
-      <b>API 接入 · 固定地址</b>
-      <span class="hint">别的程序写死它，本地实例换端口 / 换模型都不用改</span>
+      <b>API 接入</b>
     </div>
     ${line("Base URL", g.base_url)}
     ${line("对话", g.chat_url)}
@@ -5266,8 +4906,7 @@ function gatewayCard(g) {
     ${curl ? `<pre class="launch" id="gwCurlText">${esc(curl)}</pre>
       <button class="mini u-mt6" id="gwCurlCopy" data-copy="${esc(curl)}"
         >复制 curl 示例</button>` : ""}
-    ${direct.length ? `<p class="hint u-mt10">实例直连（少一跳，地址写在
-      <code>config/models.yaml</code>，没启动也列在这里）：</p>
+    ${direct.length ? `<p class="hint u-mt10">实例直连</p>
       ${direct.map((a) => `<div class="gw-line${a.running ? "" : " is-off"}">
         <span class="hint">${esc(a.endpoint || "")} / ${esc(a.model || "model")}${
           a.running ? "" : `<em class="gw-off">未启动</em>`}</span>
@@ -5276,9 +4915,9 @@ function gatewayCard(g) {
         ${a.lan_base_url ? `<code>${esc(a.lan_base_url)}</code>
           <button class="mini" data-copy="${esc(a.lan_base_url)}">复制局域网</button>` : ""}
       </div>`).join("")}` : ""}
-    <label class="pick" title="勾上后本地实例绑 0.0.0.0，局域网可调（无鉴权）；主服务也要用 --host 0.0.0.0 启动">
+    <label class="pick" title="允许局域网访问">
       <input type="checkbox" id="gwLan"${gatewayLan ? " checked" : ""}>
-      启动时允许局域网调用（0.0.0.0，无鉴权）
+      允许局域网访问
     </label>
     <p class="hint u-mt8">${esc(g.hint || "")}</p>
   </div>`;
@@ -5312,6 +4951,139 @@ function bindGatewayChips(g) {
   });
 }
 
+/* 密钥记没记住，页面上必须有一句话。
+ *
+ * 这件事原先只写在编辑弹窗的一个勾选框里：取消一次就落下 `data/secrets.off`
+ * 标记，此后**每次重启都要重填密钥**，而页面上一处都不提。用户的体感只能是
+ * "我的 key 又被删了"——一条只在弹窗里出现过的选择，不该有这种长期代价。
+ *
+ * 现在两种状态各给一句话：没记住 → 提醒 + 一颗「记住到本机」；记住了 → 说明
+ * 存在哪、怎么保护的。刻意不给"改为不保存"的按钮：要关这个就去编辑弹窗里关，
+ * 页面上不摆一颗一比就能把钥匙删掉的按钮。
+ */
+function keyNoteHtml(d) {
+  const has = (d.providers || []).some((p) => p.key_present);
+  if (d.key_autosave === false) {
+    return `<div class="key-note warn">
+      <i class="dot warn"></i>
+      <span class="txt">密钥只存在本次会话，服务一重启就得重填。</span>
+      <span class="sp"></span>
+      <button class="mini" id="keysRemember">记住到本机</button>
+    </div>`;
+  }
+  if (!d.keys_persisted || !has) return "";
+  const n = (d.providers || []).filter((p) => p.key_present).length;
+  return `<div class="key-note">
+    <i class="dot ok"></i>
+    <span class="txt">${n} 个密钥已记住：${esc(d.key_cipher || "系统加密")}，存
+      <code>data/secrets.json</code>，重启自动恢复</span>
+  </div>`;
+}
+
+/* ------------------------------------------------------- 模型页 · 系统资源 */
+
+/* 模型页顶上那四格读数。数据来自 /api/system/resources（只读、不发网络请求），
+   5 秒一次——显存和内存是"现在还剩多少"，十秒前的数就是另一个决策了。
+   轮询只在模型视图里活着：切到对话/知识库立刻停，不让一个看不见的面板
+   每 5 秒打一次接口。 */
+let resTimer = null;
+let resBusy = false;
+
+function sysResHtml() {
+  const cell = (k, label) => `<div class="res-cell">
+    <span class="res-k">${label}</span>
+    <b class="res-v" id="res${k}">—</b>
+    <span class="res-bar"><i id="res${k}Bar"></i></span>
+    <span class="res-sub" id="res${k}Sub">—</span>
+  </div>`;
+  return `<section class="card sys-res" id="sysRes">
+    <header class="card-head">
+      <h3>系统资源</h3>
+      <span class="aside" id="sysResHint">读取中…</span>
+      <span class="sp"></span>
+      <button class="mini" id="sysResRefresh" title="立即采样一次">⟳ 刷新</button>
+    </header>
+    <div class="res-grid">
+      ${cell("Cpu", "CPU")}
+      ${cell("Mem", "内存")}
+      ${cell("Gpu", "显存")}
+      ${cell("Disk", "磁盘")}
+    </div>
+  </section>`;
+}
+
+function resGb(mb) { return mb == null ? "—" : `${(mb / 1024).toFixed(1)} GB`; }
+
+function paintRes(k, value, sub, pct, title) {
+  const v = $(`res${k}`);
+  if (!v) return;
+  v.textContent = value;
+  $(`res${k}Sub`).textContent = sub;
+  const bar = $(`res${k}Bar`);
+  if (bar) {
+    const n = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+    bar.style.width = `${n}%`;
+    bar.classList.toggle("hi", n >= 85);
+  }
+  if (title) $(`res${k}`).title = title;
+}
+
+function paintSysRes(d) {
+  const c = d.cpu || {}, m = d.memory || {}, g = d.gpu || {}, k = d.disk || {}, p = d.process || {};
+  const hint = $("sysResHint");
+  if (hint) {
+    hint.textContent = d.error
+      ? d.error
+      : `采样于 ${new Date(d.at * 1000).toLocaleTimeString("zh-CN", { hour12: false })} · 每 5 秒刷新`;
+    hint.title = hint.textContent;
+  }
+  paintRes("Cpu", c.percent == null ? "—" : `${c.percent}%`,
+    c.logical ? `${c.physical || c.logical} 核 · ${c.logical} 线程` : "—",
+    c.percent, "");
+
+  paintRes("Mem", m.total_mb == null ? "—" : `${resGb(m.used_mb)} / ${resGb(m.total_mb)}`,
+    `可用 ${resGb(m.available_mb)}${p.rss_mb != null ? ` · 本进程 ${Math.round(p.rss_mb)} MB` : ""}`,
+    m.percent, "");
+
+  const devs = g.devices || [];
+  const totalMb = devs.reduce((s, x) => s + (x.total_mb || 0), 0);
+  const freeMb = devs.reduce((s, x) => s + (x.free_mb || 0), 0);
+  const usedMb = Math.max(0, totalMb - freeMb);
+  paintRes("Gpu", totalMb ? `${resGb(usedMb)} / ${resGb(totalMb)}` : "—",
+    devs.length
+      ? `${devs.map((x) => x.name.replace(/^NVIDIA\s+/i, "").replace(/^GeForce\s+/i, "").replace(/\s+GPU$/i, "")).join(" · ")} · 空闲 ${resGb(freeMb)}`
+      : (g.error ? `显存读取失败：${g.error}` : "没有可用 GPU"),
+    totalMb ? usedMb / totalMb * 100 : null,
+    devs.map((x) => `${x.id} ${x.name}：${resGb(x.used_mb)} / ${resGb(x.total_mb)}`).join("\n"));
+
+  paintRes("Disk", k.total_gb == null ? "—" : `${k.used_gb.toFixed(1)} / ${k.total_gb.toFixed(1)} GB`,
+    k.path ? `${k.path} · 剩余 ${k.free_gb == null ? "—" : k.free_gb.toFixed(1)} GB` : "—",
+    k.percent, k.path ? `数据盘 ${k.path}` : "");
+}
+
+async function loadSysRes() {
+  if (resBusy) return;
+  resBusy = true;
+  try {
+    paintSysRes(await api("/api/system/resources"));
+  } catch (err) {
+    const hint = $("sysResHint");
+    if (hint) { hint.textContent = `读取失败：${err.message}`; hint.title = hint.textContent; }
+  } finally {
+    resBusy = false;
+  }
+}
+
+function startSysRes() {
+  loadSysRes();
+  if (!resTimer) resTimer = setInterval(loadSysRes, 5000);
+}
+
+function stopSysRes() {
+  if (resTimer) { clearInterval(resTimer); resTimer = null; }
+}
+
+
 async function renderModels() {
   $("pageTitle").textContent = "模型服务";
   // 操作按钮不放顶栏：顶栏固定 54px 且不换行，两颗按钮加长文件名挤一行会被裁掉
@@ -5322,15 +5094,20 @@ async function renderModels() {
 
   let d;
   try {
-    [d, state.gateway] = await Promise.all([api("/api/models"), api("/api/gateway")]);
+    d = await api("/api/models");
     state.models = d;
   } catch (err) {
     box.innerHTML = `<div class="page"><p class="empty-tip">${esc(err.message)}</p></div>`;
     return;
   }
   // 副标题不再报"当前用的是谁"：页面不维护全局当前，报出来反而像在暗示
-  // 这里能改。只报规模。
-  $("pageSub").textContent = `${d.providers.length} 个后端`;
+  // 这里能改。只报规模，且按两类分开报——一页里两节，副标题说总数等于没说。
+  const localList = d.providers.filter((p) => p.local);
+  const extList = d.providers.filter((p) => !p.local);
+  // 本地这一节按"模型文件"计数，不按端点：端点在这里只是端口的容器，数它没有意义
+  const localModels = localList.flatMap((p) => (p.models || []).filter((m) => m.local));
+  const runningN = localModels.filter((m) => m.state === "running").length;
+  $("pageSub").textContent = `${localModels.length} 个本地模型 · ${extList.length} 个外部`;
   // 密钥现在默认落盘了（密文），所以这个按钮的职责是"内存 + 盘上一起抹掉"，
   // 而不是像以前那样只能靠重启进程把内存清空。
   $("pageActions").innerHTML = d.providers.some((p) => p.key_present)
@@ -5348,42 +5125,80 @@ async function renderModels() {
   syncProviderOptions(d);
 
   box.innerHTML = `<div class="page">
-    <div class="kb-actions">
-      <button class="primary-btn" id="modelsAdd">＋ 新增端点</button>
-      <button class="ghost-btn" id="modelsScan">扫描本地模型</button>
-      <button class="ghost-btn" id="modelsProbe">全部测试</button>
-      <span class="hint">${d.providers.length} 个后端 · 密钥默认密文存本机</span>
-    </div>
-    ${gatewayCard(state.gateway)}
-    <div class="svc-grid" id="modelGrid">${modelCards(d)}</div>
-    <div id="scanPanel"></div>
-    <details class="card launch-fold">
-      <summary>本地模型怎么跑起来 · 扫描 .gguf，直接起 llama.cpp</summary>
-      <p class="hint u-mb12-top8">
-        「扫描本地模型」会递归找 <code>.gguf</code>；加进端点后卡片上就有「启动 / 停止」，
-        每个模型占 <code>127.0.0.1:${esc(String((d.env && d.env.port_range && d.env.port_range[0]) || 8090))}</code> 起的一段端口。
-      </p>
-      <p class="hint" style="margin:0 0 8px">
-        可执行文件：${d.env && d.env.available
-          ? `<code>${esc(d.env.server)}</code>`
-          : `<span class="warn-text">没找到 llama-server</span> —— 用环境变量
-             <code>KNOWTUNE_LLAMA_SERVER</code> 指向它，或放进 <code>tools/llama</code>`}
-      </p>
-      ${d.env && !d.env.available ? `<pre class="launch">${esc(d.env.message)}</pre>` : ""}
-      <p class="hint u-mt8">扫描目录：${(d.env && d.env.dirs || []).map(
-        (x) => `<code>${esc(x)}</code>`).join(" · ") || "（没有可用默认目录，扫描时自己填）"}</p>
-    </details>
+    ${sysResHtml()}
+    ${keyNoteHtml(d)}
+    <section class="svc-sec">
+      <header class="sec-head">
+        <h3>本地模型</h3>
+        <span class="hint">${localModels.length
+          ? `${localModels.length} 个模型文件${runningN ? ` · ${runningN} 个在跑` : ""} · 都在本机`
+          : "扫描磁盘上的 .gguf，选进来的才能启动"}</span>
+        <span class="sp"></span>
+        ${localModels.length ? `<button class="ghost-btn" id="modelsProbeLocal"
+          title="真连一次：拉 /models，再让当前模型回一句话">测试联通</button>` : ""}
+      </header>
+      <div class="svc-local-layout">
+        <div class="svc-local-main">
+          ${localModels.length
+            ? localTable(localList)
+            : `<p class="empty-tip">清单里还没有模型文件。扫描下方的 .gguf，点「＋ 加入」。</p>`}
+        </div>
+        ${scanPanelHtml(d)}
+      </div>
+    </section>
+    <section class="svc-sec">
+      <header class="sec-head">
+        <h3>外部模型</h3>
+        <span class="hint">${extList.length
+          ? `${extList.length} 个端点 · 云服务或别的机器上的 OpenAI 兼容地址`
+          : "云服务或别的机器上的 OpenAI 兼容地址"}</span>
+        <span class="sp"></span>
+        ${extList.length ? `<button class="ghost-btn" id="modelsProbe">全部测试</button>` : ""}
+        <button class="primary-btn" id="modelsAdd">＋ 新增外部端点</button>
+      </header>
+      ${extList.length
+        ? `<div class="svc-grid" id="modelGrid">${modelCards(extList, d.providers.length, d)}</div>`
+        : `<p class="empty-tip">还没有外部端点。点「＋ 新增外部端点」，填上地址和密钥。</p>`}
+    </section>
   </div>`;
 
-  $("modelsAdd").onclick = () => openModelEditor(null);
-  $("modelsProbe").onclick = probeAllModels;
+  // 按钮跟着各自的节走：在"本地"这一节点新增，编辑器就默认本地类型，
+  // 免得存完还要在类型下拉里改一次、也在意料之外落到另一节里去。
+  $("modelsAdd").onclick = () => openModelEditor(null, "openai");
+  if ($("modelsProbe")) {
+    $("modelsProbe").onclick = () => probeAllModels($("modelsProbe"), extList);
+  }
+  if ($("modelsProbeLocal")) {
+    $("modelsProbeLocal").onclick = () => probeAllModels($("modelsProbeLocal"), localList);
+  }
+  // 「记住到本机」：把"填了就写盘"打开，并把内存里现有的密钥立刻写下去——
+  // 不开这一步，用户以为按了就已经记好，重启发现还是空的。
+  if ($("keysRemember")) {
+    $("keysRemember").onclick = async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "保存中…";
+      try {
+        const r = await jsonPost("/api/models/keys/autosave", { on: true });
+        if (r.error) toast(r.error, "err");
+        else toast((d.providers || []).some((p) => p.key_present)
+          ? "已记住到本机，重启不用重填"
+          : "已改为记住：下次填的密钥会存到本机");
+        await renderModels();
+      } catch (err) {
+        toast(err.message, "err");
+        btn.disabled = false;
+        btn.textContent = "记住到本机";
+      }
+    };
+  }
   if ($("gwLan")) $("gwLan").onchange = (e) => { gatewayLan = Boolean(e.target.checked); };
   bindGatewayChips(state.gateway);
-  // 不能直接 = openScanPanel：onclick 会把 PointerEvent 当第一参传进去，
-  // 函数签名收的是 dirs 字符串，拿到事件对象就会拿它去当目录扫（实测
-  // 输入框被填成 "[object PointerEvent]"，扫出 0 个模型）。
-  if ($("modelsScan")) $("modelsScan").onclick = () => openScanPanel();
+  bindScanPanel();
   bindModelCardActions();
+  const resBtn = $("sysResRefresh");
+  if (resBtn) resBtn.onclick = loadSysRes;
+  startSysRes();
 
   box.querySelectorAll("[data-copy]").forEach((btn) => {
     btn.onclick = async () => {
@@ -5395,6 +5210,38 @@ async function renderModels() {
       }
     };
   });
+  pollLocalStates(d);
+}
+
+/* 启动中必须自己刷。
+ *
+ * 不刷的话，「启动中 12s」就永远停在 12 秒——用户只能手动刷新页面才知道到底
+ * 起没起来，而那正是他最不确定的时刻。打扰要压到最小：5 秒一次、最多 3 分钟
+ * （和 start() 的等待上限对齐）、页面在后台不刷、有输入框聚焦时不重绘（重绘会
+ * 把正在填的扫描目录冲掉）。状态一变（running / stopped），busy 为假，自然停。
+ */
+let localPollTimer = null;
+let localPollLeft = 0;
+
+function pollLocalStates(d) {
+  const busy = (d.providers || []).some((p) => (p.models || []).some(
+    (m) => m.local && m.state === "starting"));
+  if (localPollTimer) { clearTimeout(localPollTimer); localPollTimer = null; }
+  if (!busy) { localPollLeft = 0; return; }
+  if (!localPollLeft) localPollLeft = 36;
+  if (localPollLeft <= 0) return;
+  localPollTimer = setTimeout(() => {
+    localPollTimer = null;
+    localPollLeft -= 1;
+    if (localPollLeft <= 0) return;
+    const el = document.activeElement;
+    const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    if (document.hidden || typing) {
+      pollLocalStates(d);          // 这一拍让出去，别打断输入
+      return;
+    }
+    reloadModels().catch(() => { localPollLeft = 0; });
+  }, 5000);
 }
 
 async function reloadModels() {
@@ -5404,21 +5251,39 @@ async function reloadModels() {
   syncGenModelOptions();
 }
 
-async function probeAllModels() {
-  const btn = $("modelsProbe");
+/* 测一节里的端点。分节之后「全部测试」必须只测这一节：按钮摆在哪一节，
+   测的就该是哪一节——局部按钮却把全局都跑一遍，结果里一半条目根本不在
+   视野里，报数也对不上（"4 个连通"而眼前只有 1 张卡）。 */
+async function probeAllModels(btn, list) {
+  const names = (list || []).map((p) => p.name).filter(Boolean);
+  // 按钮上的字两节不一样（本地是「测试联通」、外部是「全部测试」），复位时
+  // 不能写死一个，否则本地那颗测完就变名字了。
+  const label = btn ? btn.textContent : "";
   if (btn) { btn.disabled = true; btn.textContent = "测试中…"; }
+  let got = [];
   try {
-    const r = await api("/api/services/probe", { method: "POST" });
+    if (!names.length) {
+      const r = await api("/api/services/probe", { method: "POST" });
+      got = Object.values(r.providers || {});
+    } else {
+      for (const name of names) {
+        const r = await api(
+          `/api/services/probe?name=${encodeURIComponent(name)}`, { method: "POST" });
+        got = got.concat(Object.values(r.providers || {}));
+      }
+    }
     await reloadModels();
-    const list = Object.values(r.providers || {});
-    const ok = list.filter((p) => p.ok).length;
+    const ok = got.filter((p) => p.ok).length;
     // 一句话就好：几个通、几个不通。
-    toast(`${ok}/${list.length} 连通`, ok === list.length ? "ok" : "warn");
+    toast(`${ok}/${got.length} 连通`, ok === got.length ? "ok" : "warn");
   } catch (err) {
     alert(err.message);
   } finally {
-    const again = $("modelsProbe");
-    if (again) { again.disabled = false; again.textContent = "全部测试"; }
+    // 重绘之后这颗按钮已经不在文档里了，别再往老节点上写状态。
+    if (btn && document.body.contains(btn)) {
+      btn.disabled = false;
+      btn.textContent = label || "测试";
+    }
   }
 }
 
@@ -5451,17 +5316,21 @@ function bindModelCardActions() {
       if (!want || want === p.model) return;
       sel.disabled = true;
       try {
+        // 选中的模型同时写进清单：站点那边的模型下拉只列清单里的东西，
+        // 不写进来就会出现"这里刚选过、切到站点却选不到"。
+        const known = new Set((p.models || []).map((m) => (m && m.id) || "").filter(Boolean));
+        const models = known.has(want) ? (p.models || []) : [...(p.models || []), { id: want }];
         await api(`/api/models/${encodeURIComponent(p.name)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             base_url: p.base_url || "", model: want, kind: p.kind,
             // 带上清单，别让它因为"没传"而被当成清空
-            models: p.models || [],
+            models,
           }),
         });
         await reloadModels();
-        toast(`${p.name} 已切到 ${want}`);
+        toast(known.has(want) ? `${p.name} 已切到 ${want}` : `${p.name} 已加入并切到 ${want}`);
       } catch (err) {
         toast(err.message, "err");
         sel.disabled = false;
@@ -5488,6 +5357,11 @@ async function localModelAction(btn) {
     if (lmact === "start") {
       const addr = (r.api && r.api.base_url) || (r.instance || {}).base_url || "";
       toast(`${model} 已启动 · ${addr}${r.gateway ? ` · 固定入口 ${r.gateway}` : ""}`);
+      // 实例起来了，探测缓存里却还是启动前那次「连接超时」（TTL 15s）。不立刻
+      // 重探，卡片会继续显示连不上，看着像启动失败。失败也无所谓：下一次
+      // 手动 ⟳ 或 15s 后的自动探测会补上。
+      await api(`/api/services/probe?name=${encodeURIComponent(name)}`,
+        { method: "POST" }).catch(() => {});
     } else {
       toast(r.message || "已停止", r.stopped ? "ok" : "warn");
     }
@@ -5499,62 +5373,152 @@ async function localModelAction(btn) {
   }
 }
 
-/* 扫描本地 .gguf。
-   扫出来的东西不进配置——「我看到有哪些」和「我要用哪些」是两件事，
-   自动全加进去等于替用户做决定，还会把 30 个量化版本塞进下拉。 */
-async function openScanPanel(dirs) {
-  const box = $("scanPanel");
-  if (!box) return;
-  // 事件对象误传进来时别拿去当目录
-  if (typeof dirs !== "string") dirs = "";
-  box.innerHTML = `<div class="card"><p class="hint">扫描中…（大目录可能要十几秒）</p></div>`;
-  const q = dirs ? `?dirs=${encodeURIComponent(dirs)}` : "";
-  let r;
+/* 扫描目录由用户自己添加，写在本机浏览器里——它是「这台机器上模型放哪」，
+   属于使用者，不属于项目配置。clone 到别人机器上默认空，各自填各自的。 */
+const SCAN_DIRS_KEY = "knowtune.scanDirs";
+let scanDirs = (() => {
   try {
-    r = await api(`/api/models/local/scan${q}`);
-  } catch (err) {
-    box.innerHTML = `<div class="card"><p class="miss">${esc(err.message)}</p></div>`;
-    return;
-  }
-  const rows = r.models || [];
-  const env = r.env || {};
-  // 设备这一行不是装饰：同一个 7B，GPU 上 28 tok/s、纯 CPU 上 5 tok/s。点启动
-  // 之前就该看见这次会用哪块卡，而不是等答案一个字一个字蹦出来才怀疑。
+    const v = JSON.parse(localStorage.getItem(SCAN_DIRS_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()) : [];
+  } catch (_) { return []; }
+})();
+let lastScan = null;   // 最近一次结果：增删目录后还能留在面板里回看
+
+/* 扫描本地 .gguf。扫出来的东西不进配置——「我看到有哪些」和「我要用哪些」
+   是两件事，自动全加进去等于替用户做决定，还会把 30 个量化版本塞进下拉。 */
+
+/* 输入框草稿存在内存里。整页会因为启动轮询重绘，光标不在输入框时（刚点完
+   添加、切走一下再回来）重绘会把填了一半的路径清掉。 */
+let scanDirDraft = "";
+
+function saveScanDirs() {
+  try { localStorage.setItem(SCAN_DIRS_KEY, JSON.stringify(scanDirs)); } catch (_) {}
+}
+
+/* 扫描区常驻在页面上，不藏在一颗按钮后面。
+ *
+ * 原来的形态是「点『扫描本地模型』→ 下面长出一块面板」：扫完想再扫一次还得
+ * 再点一遍，面板一关就不知道这台机器上到底有哪些 gguf。要看的和要改的本来
+ * 就是同一件事，摆在一起才不用来回点——目录、扫描、结果、加入，一条线走完。
+ *
+ * llama-server 的位置和 GPU 也从底部折叠块搬进来了：它决定"扫出来的能不能
+ * 起"，和扫描结果是一回事；藏起来只会让"点了启动没反应"变成谜。
+ */
+function scanPanelHtml(d) {
+  const dd = d || state.models || {};
+  const env = dd.env || {};
+  const dirRows = scanDirs.length
+    ? scanDirs.map((dir, i) => `
+        <span class="chip scan-dir" title="${esc(dir)}">${esc(dir)}
+          <button class="chip-x" data-rmdir="${i}" title="移除目录">×</button>
+        </span>`).join("")
+    : `<span class="scan-empty">还没添加目录，点「浏览…」选一个放 .gguf 的文件夹</span>`;
   const dev = (env.devices || [])[0];
+  // 显卡名原样是 "NVIDIA GeForce RTX 3060 Laptop GPU"：这串里能帮人判断"够不够"
+  // 的只有 "RTX 3060" 和显存。NVIDIA / GeForce 前缀与 GPU 尾巴每块卡都带着，
+  // 留着只是把这行推到第二行，让 "6G" 孤零零掉下去。
   const devText = dev
-    ? ` · ${esc(dev.name.replace(/\(.*?\)/g, "").trim())} ${Math.round(dev.total_mb / 1024)}G（可用 ${Math.round(dev.free_mb / 1024)}G）`
-    : (env.available ? " · 只有 CPU（出词会慢 5 倍以上）" : "");
-  const head = `<div class="card">
-    <div class="kb-actions">
-      <b>本地模型</b>
-      <span class="hint">${rows.length} 个 .gguf · ${
-        env.available ? `llama-server 就绪` : "没找到 llama-server（只能加进来，起不了）"}${devText}</span>
-      <span class="sp"></span>
-      <input id="scanDirs" placeholder="换目录：D:/models, E:/gguf"
-        value="${esc((r.dirs || []).join(", "))}" style="min-width:300px">
-      <button class="ghost-btn" id="scanAgain">重扫</button>
+    ? `${dev.name.replace(/\(.*?\)/g, "")
+      .replace(/^NVIDIA\s+/i, "")
+      .replace(/^GeForce\s+/i, "")
+      .replace(/\s+GPU$/i, "").trim()} · ${Math.round(dev.total_mb / 1024)}G`
+    : (env.available ? "只有 CPU，出词会慢" : "");
+  const envText = env.available
+    ? `llama-server 就绪${devText ? ` · ${devText}` : ""}`
+    : "没找到 llama-server：能扫，但起不了";
+  // 标题行只留「这是什么 + 环境结论 + 唯一的动作」；添加目录那一整套控件
+  // 挪到下一行单独成排——挤在一行时「开始扫描」会被顶到换行、孤零零落在
+  // 左边，看着像第二个标题。环境结论单行省略，鼠标悬停看全文，这样窄窗口
+  // 下按钮也不会被文字推走。
+  //
+  return `<section class="card scan-panel" id="scanPanel">
+    <div class="scan-head">
+      <b>模型文件</b>
+      <i class="dot ${env.available ? "ok" : "warn"}"></i>
+      <span class="hint ell" title="${esc(envText)}">${esc(envText)}</span>
+      <button class="primary-btn" id="scanDo" ${scanDirs.length ? "" : "disabled"}>开始扫描</button>
     </div>
-    ${rows.length ? "" : `<p class="hint">这些目录里没有 .gguf：${(r.dirs || [])
-      .map((x) => `<code>${esc(x)}</code>`).join(" · ")}</p>`}
-  </div>`;
-  const list = rows.map((m) => `
-    <div class="lm-row">
-      <i class="dot off"></i>
-      <b class="ell" title="${esc(m.path)}">${esc(m.name)}</b>
-      <span class="hint">${m.size_mb ? `${m.size_mb} MB` : ""}${m.quant ? ` · ${esc(m.quant)}` : ""}</span>
-      <span class="sp"></span>
-      <button class="mini" data-add='${esc(JSON.stringify({ id: m.name, path: m.path }))}'>＋ 加入</button>
-    </div>`).join("");
-  box.innerHTML = head + (rows.length ? `<div class="card local-models">${list}</div>` : "");
+    <div class="scan-body">
+      <div class="scan-add">
+        <button class="ghost-btn" id="scanDirPick" title="打开系统的「选择文件夹」窗口">浏览…</button>
+        <input id="scanDirInput" class="scan-dir-input" placeholder="或粘贴路径，多个用逗号隔开"
+          title="一次可以粘多个，用逗号或换行隔开" value="${esc(scanDirDraft)}">
+        <button class="ghost-btn" id="scanDirAdd" ${scanDirDraft.trim() ? "" : "disabled"}>添加</button>
+      </div>
+      ${env.available ? "" : `<p class="hint warn-note u-mt8">把 llama-server 放进 <code>tools/llama/</code>，或用环境变量 <code>KNOWTUNE_LLAMA_SERVER</code> 指向它。</p>`}
+      <div class="chip-row">${dirRows}</div>
+      ${lastScan ? scanResultHtml(lastScan)
+        : (scanDirs.length
+          ? `<p class="hint u-mt8">扫描只读：扫出来的 .gguf 不会自动进清单，点「＋ 加入」才加。</p>`
+          : "")}
+    </div>
+  </section>`;
+}
 
-  if ($("scanAgain")) {
-    $("scanAgain").onclick = () => {
-      const raw = ($("scanDirs").value || "").trim();
-      openScanPanel(raw);
-    };
+function scanResultHtml(r) {
+  const rows = r.models || [];
+  if (!rows.length) {
+    const ds = (r.dirs || []).map((x) => `<code>${esc(x)}</code>`).join(" · ");
+    return `<p class="hint u-mt8">这些目录里没有 .gguf${ds ? `：${ds}` : ""}</p>`;
   }
+  // 已经在清单里的直接标出来。不标的话，用户会对着同一个模型反复点「加入」，
+  // 每次都弹一句"已经在清单里了"——等于界面承认自己没记住状态。
+  const known = new Set(((state.models && state.models.providers) || [])
+    .filter((p) => p.kind === "local")
+    .flatMap((p) => (p.models || []).map((m) => m.id)));
+  const list = rows.map((m) => {
+    const has = known.has(m.name);
+    return `
+    <div class="lm-row">
+      <i class="dot ${has ? "ok" : "off"}"></i>
+      <b class="ell" title="${esc(m.path)}">${esc(m.name)}</b>
+      <span class="lm-meta">${m.size_mb ? `${m.size_mb} MB` : ""}${m.quant ? ` · ${esc(m.quant)}` : ""}</span>
+      <span class="sp"></span>
+      ${has
+        ? `<button class="mini" data-rm="${esc(m.name)}" title="从清单移出，不删磁盘上的文件">移出</button>`
+        : `<button class="mini" data-add='${esc(JSON.stringify({ id: m.name, path: m.path }))}'>＋ 加入</button>`}
+    </div>`;
+  }).join("");
+  // 有几个本地端点时必须说清楚「加入」加到哪一份清单，否则用户加完了在
+  // 另一个端点上找不到，只会以为扫描没生效。
+  const eps = ((state.models && state.models.providers) || [])
+    .filter((p) => p.local || p.kind === "local");
+  const tgt = localTarget(state.models || {});
+  const where = eps.length > 1 && tgt
+    ? `，全部加进端点 <code>${esc(tgt.name)}</code> 的清单` : "";
+  return `<p class="hint u-mt8">扫到 ${rows.length} 个 .gguf${where}</p>
+    <div class="local-models">${list}</div>`;
+}
 
-  document.querySelectorAll("[data-add]").forEach((btn) => {
+function bindScanPanel() {
+  const panel = $("scanPanel");
+  if (!panel) return;
+  const input = $("scanDirInput");
+  if (!input) return;
+  input.oninput = () => {
+    scanDirDraft = input.value;
+    // 没内容时「添加」是死按钮，灰掉比让它点出来一句"先填一个目录"更干净。
+    const add = $("scanDirAdd");
+    if (add) add.disabled = !input.value.trim();
+  };
+  $("scanDirAdd").onclick = () => addScanDirText(input.value);
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); addScanDirText(input.value); }
+  };
+  const pickBtn = $("scanDirPick");
+  if (pickBtn) pickBtn.onclick = () => pickScanDir(pickBtn);
+  panel.querySelectorAll("[data-rmdir]").forEach((btn) => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.rmdir);
+      if (Number.isInteger(i) && i >= 0 && i < scanDirs.length) {
+        scanDirs.splice(i, 1);
+        saveScanDirs();
+        refreshScanArea();
+      }
+    };
+  });
+  $("scanDo").onclick = runScan;
+  panel.querySelectorAll("[data-add]").forEach((btn) => {
     btn.onclick = async () => {
       btn.disabled = true;
       try {
@@ -5566,13 +5530,114 @@ async function openScanPanel(dirs) {
       }
     };
   });
+  // 移出：选择权的另一半。只在扫描结果里给——清单行要留干净，删不删模型是
+  // "我挑过"这件事的反悔，发生在挑的那一刻最合理。
+  panel.querySelectorAll("[data-rm]").forEach((btn) => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        await removeLocalModel(btn.dataset.rm);
+      } catch (err) {
+        toast(err.message, "err");
+        btn.disabled = false;
+      }
+    };
+  });
 }
 
-/* 把扫到的一个 .gguf 追加进 local 端点的模型清单。
+/* 把一段文本里的目录并进列表：一次可以粘多个（逗号/分号/换行分开）。
+   返回是否真的加了新目录——「浏览…」据此决定要不要顺手扫一次。 */
+function addScanDirText(text) {
+  const parts = String(text || "").split(/[,，;；\n]+/).map((x) => x.trim()).filter(Boolean);
+  if (!parts.length) { toast("先选一个目录，或粘贴路径", "warn"); return false; }
+  const fresh = parts.filter((x) => !scanDirs.includes(x));
+  if (!fresh.length) { toast("目录已经在列表里了", "warn"); return false; }
+  scanDirs = scanDirs.concat(fresh);
+  scanDirDraft = "";
+  saveScanDirs();
+  refreshScanArea();        // 重绘，保留上次扫描结果
+  return true;
+}
+
+/* 让系统自己弹「选择文件夹」窗口——就是资源管理器里那个。
+ *
+ * 以前这里让人手敲 "D:/models"：路径带空格、带中文、盘记错一个字符就扫不到，
+ * 用户还得先开资源管理器复制一遍再粘回来。而 Windows 的规矩从来是点「浏览…」
+ * 弹选择框，界面照抄这条规矩就行，不自己另造一套。
+ *
+ * 窗口只能由后端弹：浏览器永远不会把绝对路径交给页面（`webkitdirectory` 只给
+ * 相对路径，`showDirectoryPicker()` 连盘符都不给），而后端要照着路径扫盘。
+ * 所以这个 POST 会一直挂着，直到用户在系统窗口里点完确定。
+ */
+async function pickScanDir(btn) {
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "选择中…";
+  try {
+    const r = await api("/api/models/local/pick-dir", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        initial: scanDirs[0] || "",          // 上次选过哪个，窗口就定位到哪
+        title: "选择放 .gguf 的目录",
+      }),
+    });
+    if (r.cancelled) return;                 // 按了取消：不用解释什么
+    if (addScanDirText(r.path)) await runScan();   // 选完就扫，省掉"再点一次"
+  } catch (err) {
+    toast(`${err.message}。也可以直接粘贴路径`, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+/* 只重画扫描这一块。整页重绘会把滚动位置和输入焦点一起冲掉——用户在填目录的
+   时候被自己的界面打断，是最没必要的那种打断。 */
+function refreshScanArea() {
+  const box = $("scanPanel");
+  if (!box) return;
+  box.outerHTML = scanPanelHtml(state.models || {});
+  bindScanPanel();
+}
+
+async function runScan() {
+  if (!scanDirs.length) { toast("先添加扫描目录", "warn"); return; }
+  const btn = $("scanDo");
+  if (btn) { btn.disabled = true; btn.textContent = "扫描中…"; }   // 大目录要十几秒
+  try {
+    lastScan = await api(`/api/models/local/scan?dirs=${encodeURIComponent(scanDirs.join(","))}`);
+  } catch (err) {
+    toast(err.message, "err");
+  }
+  refreshScanArea();
+}
+
+/* 「＋ 加入」落到哪个端点。本地端点可以有好几个（一个本地 8097、一个连
+   LM Studio 的 1234），扫出来的 gguf 只能进其中一份清单；默认给名字就叫
+   local 的那个，没有就取第一个——和扫描区里标出来的目标保持一致。 */
+function localTarget(d) {
+  const eps = ((d && d.providers) || []).filter((p) => p.local || p.kind === "local");
+  return eps.find((p) => p.name === "local") || eps[0] || null;
+}
+
+/* 给新加进来的本地模型挑一个没被占用的端口。没有 port 的条目在清单里
+   点「启动」是启不起来的（进程不知道该监听哪儿），所以必须在加的时候定下来。 */
+function nextLocalPort(d) {
+  const used = new Set();
+  ((d && d.providers) || []).forEach((p) => {
+    (p.models || []).forEach((m) => { if (m.port) used.add(Number(m.port)); });
+  });
+  let port = 8097;
+  while (used.has(port)) port += 1;
+  return port;
+}
+
+/* 把扫到的一个 .gguf 追加进本地端点的模型清单。
    已经有这个 id 就不动——重复点两次不该产生两条一样的记录。 */
 async function addScanned(m) {
   const d = state.models || (await api("/api/models"));
-  const ep = (d.providers || []).find((p) => p.kind === "local");
+  const ep = localTarget(d);
   const name = ep ? ep.name : "local";
   const list = ep
     ? (ep.models || []).map((x) => ({
@@ -5585,7 +5650,11 @@ async function addScanned(m) {
     toast("已经在清单里了", "warn");
     return;
   }
-  list.push({ id: m.id, path: m.path, context: 4096 });
+  // 路径先收编进 data/models：清单只写项目内相对路径，写盘符等于给下一个
+  // clone 的人留一个死链。同分区的文件用硬链接，零拷贝。
+  const at = await jsonPost("/api/models/local/attach", { path: m.path });
+  // 端口必须给：没有 port 的本地模型在清单里点"启动"会直接说不出话
+  list.push({ id: m.id, path: at.path, context: 4096, port: nextLocalPort(d) });
   await api(`/api/models/${encodeURIComponent(name)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -5597,12 +5666,44 @@ async function addScanned(m) {
     }),
   });
   toast(`已加入 ${m.id}`);
+  // reloadModels 会按最新清单重绘扫描区，那一行自动变成「已在清单」——
+  // 不用再扫一遍磁盘来刷新按钮状态。
   await reloadModels();
-  await openScanPanel();
 }
 
-async function probeOneModel(name) {
-  const card = document.querySelector(`.svc-card[data-card="${CSS.escape(name)}"]`);
+/* 从清单里移出一个模型文件。只改 `models.yaml` 里这份清单，磁盘上的 .gguf
+   一个字节都不动——「移出」是"我不想在列表里看到它"，不是"删掉我的模型"。
+   移出的恰好是当前那一个时，顺手把当前改成剩下的第一个；否则配置里会留一个
+   指向已不在清单里的 id，页面上就会出现"当前"没落在任何一行上的空转状态。 */
+async function removeLocalModel(id) {
+  const d = state.models || (await api("/api/models"));
+  const p = (d.providers || []).find(
+    (x) => (x.models || []).some((m) => m.id === id && m.local));
+  if (!p) { toast("清单里没有这个模型", "warn"); return; }
+  const rest = (p.models || []).filter((m) => m.id !== id).map((x) => ({
+    id: x.id, alias: x.alias || "", context: x.context || undefined,
+    max_output: x.max_output || undefined, path: x.path || undefined,
+    port: x.port || undefined,
+  }));
+  // 最后一个不给移出：清单空了会把 path / port 一起丢掉，想加回来得重走一次
+  // 扫描 + attach，端口还可能被重新分配。真要换，先加新的再移旧的。
+  if (!rest.length) {
+    toast("清单里至少要留一个模型文件", "warn");
+    return;
+  }
+  const model = p.model === id ? (rest[0] ? rest[0].id : p.model) : p.model;
+  await api(`/api/models/${encodeURIComponent(p.name)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      base_url: p.base_url || "", model, kind: "local", models: rest,
+    }),
+  });
+  toast(`已移出 ${id}`);
+  await reloadModels();
+}
+
+async function probeOneModel(name) {  const card = document.querySelector(`.svc-card[data-card="${CSS.escape(name)}"]`);
   const btn = card?.querySelector("[data-mact=probe]");
   if (btn) { btn.disabled = true; btn.textContent = "…"; card.classList.add("probing"); }
   try {
@@ -5653,7 +5754,7 @@ async function removeModel(name) {
   }
 }
 
-async function openModelEditor(name) {
+async function openModelEditor(name, defaultKind) {
   // 从别处（知识库参数的「＋ 新增模型」）跳进来时 state.models 可能还没拉过，
   // 那时直接 return 的表现就是"点了没反应"。
   if (!state.models) await loadModels().catch(() => {});
@@ -5661,6 +5762,10 @@ async function openModelEditor(name) {
   if (!d) { toast("后端列表还没加载出来，稍等一下再点", "warn"); return; }
   const cur = name ? d.providers.find((p) => p.name === name) : null;
   const kinds = d.kinds;
+  // 从哪一节点的「＋ 新增」，就先落成哪一类：本地节新增出来的默认是本地，
+  // 外部节默认是云端。默认值写死成 local 的话，在外部节点新增要先改类型，
+  // 忘了改就多出一个 local 端点，还得回本地节去删。
+  const kindDef = defaultKind || "local";
   // 名字不是给用户出题的：新增时按类型直接给一个没被占用的（lmstudio 已存在
   // 就给 lmstudio2），想改再改。以前留空让用户自己想，想出来的"测试""MyModel"
   // 十有八九过不了校验，保存时才弹一条看不懂的英文规则。
@@ -5678,12 +5783,12 @@ async function openModelEditor(name) {
   showModal(cur ? `编辑后端 · ${name}` : "新增后端", `
     <div class="form-grid">
       <div class="form-row"><label>名字</label>
-        <input id="mName" value="${cur ? esc(cur.name) : esc(suggest("local"))}"
+        <input id="mName" value="${cur ? esc(cur.name) : esc(suggest(kindDef))}"
           placeholder="myserver" autocomplete="off" spellcheck="false">
         <span class="hint" id="mNameTip"></span></div>
       <div class="form-row"><label>类型</label>
         <select id="mKind">${kinds.map((k) =>
-          `<option value="${esc(k.id)}"${(cur ? cur.kind : "local") === k.id ? " selected" : ""}>${esc(k.label)}</option>`).join("")}</select></div>
+          `<option value="${esc(k.id)}"${(cur ? cur.kind : kindDef) === k.id ? " selected" : ""}>${esc(k.label)}</option>`).join("")}</select></div>
       <div class="form-row u-col2"><label>API 请求地址 base_url</label>
         <input id="mBase" value="${esc(cur?.base_url || "")}" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
           autocomplete="off" spellcheck="false">
@@ -5696,7 +5801,10 @@ async function openModelEditor(name) {
           ${cur && cur.key_present ? `<button class="ghost-btn" id="mKeyClear" type="button">清空</button>` : ""}
         </div>
         <span class="hint" id="mKeyTip"></span>
-        <label class="remember-row"><input type="checkbox" id="mRemember"${d.key_autosave === false ? "" : " checked"}><span>记住密钥（<b>密文</b>存 data/secrets.json，${esc(d.key_cipher || "系统级加密")}；换机器即失效。不勾 = 只在本次会话有效）</span></label></div>
+        <label class="remember-row"><input type="checkbox" id="mRemember"${d.key_autosave === false ? "" : " checked"}><span>记住密钥（<b>密文</b>存 data/secrets.json，${esc(d.key_cipher || "系统级加密")}；换机器即失效。不勾 = 只在本次会话有效）</span></label>
+        ${d.key_autosave === false
+          ? `<span class="hint warn-note u-mt6">现在是「只保留本次会话」：填了也不会落盘，重启后要重填。想改就勾上这一项，或回模型页点「记住到本机」。</span>`
+          : ""}</div>
       <div class="form-row u-col2"><label>默认模型</label>
         <div class="input-row">
           <select id="mModel"></select>
@@ -5742,18 +5850,10 @@ async function openModelEditor(name) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      // 改名 = 新建一个 + 删掉旧的。顺序不能反：先删会让 models.yaml 里
-      // generation.provider 指向一个不存在的后端，而 upsert 不会自动把默认
-      // 挪过来。界面已经不展示"全局默认"了，但配置层仍然只有一条，
-      // 这里要替它搬过去。
+      // 改名 = 新建一个 + 删掉旧的。顺序不能反：先删会让引用旧名的站点角色
+      // 暂时悬空。没有"全局默认"要搬，新建完直接删旧项即可——站点角色若指
+      // 向旧名，会在下一次保存站点配置时按新名更新。
       if (cur && cur.name !== newName) {
-        if (cur.active) {
-          await api("/api/models/active", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: newName }),
-          });
-        }
         await api(`/api/models/${encodeURIComponent(cur.name)}`, { method: "DELETE" })
           .catch((e) => toast(`旧名删除失败：${e.message}`));
       }
@@ -6111,12 +6211,6 @@ async function newKbWizard() {
   if (!state.presets) {
     state.presets = await api("/api/kb/presets").catch(() => []);
   }
-  // 建库向导同样读注册表：用户刚在模型页加的后端，这里就必须能选。
-  // 拉不到才退回 /api/status 里的旧列表。
-  let providers = (state.models?.providers || []).map((p) => p.name);
-  if (!providers.length) {
-    providers = Object.keys(state.status?.providers?.available || {});
-  }
   const presets = state.presets || [];
   // 预设只在建库时作为**初始值**生效一次：建完之后每个库持有独立一套参数，
   // 参数页不再提供"套用预设"。这里记住选中的是哪个，提交时把 id 一起给后端
@@ -6148,10 +6242,6 @@ async function newKbWizard() {
         <input type="number" id="kbOverlap" value="80" min="0" max="1000" step="20"></div>
       <div class="form-row"><label>最终引用条数</label>
         <input type="number" id="kbTopK" value="5" min="1" max="20"></div>
-      <div class="form-row u-col2"><label>生成后端</label>
-        <select id="kbProvider">
-          ${providers.map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join("")}
-        </select></div>
     </div>
     <p class="hint u-mt8">
       分块类参数保存后会自动重建本库索引；改了全局也不会影响这个库。
@@ -6168,7 +6258,6 @@ async function newKbWizard() {
         "chunking.overlap": overlap,
         "retrieval.rerank.top_k": Number($("kbTopK").value),
       };
-      if ($("kbProvider").value) config["generation.provider"] = $("kbProvider").value;
       const kb = await jsonPost("/api/kb", {
         name, description: $("kbDesc").value.trim(), preset: picked, config,
       });
@@ -6254,28 +6343,28 @@ async function newKbWizard() {
     document.querySelector(".app").classList.toggle("panel-hidden", !dbgPref);
     renderCfgSummary();
 
-    // 深链：#home / #models / #models=new / #kb / #newkb / #settings / #s=<会话 id>
+    // 深链：#home / #models / #models=new / #kb / #newkb。
+    // 后台不再有会话 id，#s=<会话 id> 这类老链接进来就当普通聊天页，
+    // 不做任何读取——那条会话本就不属于这一页了。
     const hash = location.hash;
-    const session = hash.match(/^#s=([^&]+)/);
-    if (session) {
-      setView("chat");
-      await openSession(decodeURIComponent(session[1]));
+    renderSessions();
+    if (hash === "#home") {
+      await setView("home");
+    } else if (hash === "#models" || hash === "#models=new") {
+      await setView("models");
+      if (hash === "#models=new") openModelEditor(null, "openai");
+    } else if (hash === "#kb") {
+      await setView("kb");
     } else {
-      // 固定会话：进站就接着上次的对话，不需要用户先"点开"什么
-      await tolerate("会话", () => ensureSession(true));
-      if (hash === "#home") {
-        await setView("home");
-      } else if (hash === "#models" || hash === "#models=new") {
-        await setView("models");
-        if (hash === "#models=new") openModelEditor(null);
-      } else if (hash === "#kb") {
-        await setView("kb");
-      } else {
-        setView("chat");
-      }
+      setView("chat");
     }
     if (hash === "#newkb") await newKbWizard();
-    if (hash === "#settings") openSettings();
+    // 老书签 #settings 指的是已退役的全局参数抽屉：落到当前库的「参数」栏目，
+    // 顺手把 hash 清掉，免得每次重开又跳一次。
+    if (hash === "#settings") {
+      history.replaceState(null, "", location.pathname + location.search);
+      await setView("kb", { tab: "params" });
+    }
 
     // 首页默认就把服务状态探一遍，否则第一屏全是"未探测"，等于什么也没说
     if (state.view === "home") {
@@ -6309,6 +6398,81 @@ function siteStatusBadge(st) {
   return `<span class="badge ${cls}">${label}</span>`;
 }
 
+function siteStatusWord(st) {
+  return ({ running: "运行中", stopped: "已停止", starting: "启动中",
+    stopping: "停止中", error: "异常", external: "外部托管" })[st] || (st || "未知");
+}
+function siteStatusDot(st) {
+  return ({ running: "ok", starting: "warn", stopping: "warn", error: "err",
+    external: "warn" })[st] || "";
+}
+function siteStatusTail(i) {
+  if (i.status === "running" && i.uptime_s) return "已运行 " + uptime(i.uptime_s);
+  if (i.status === "external") return i.managed_by && i.managed_by.pid
+    ? "外部 PID " + i.managed_by.pid : "由别的后台托管";
+  return "";
+}
+
+/* 预问诊的模型不在站点 roles 里，单独存 /api/previsit/config。这里按后端
+ * 的同一套「后端::模型」拼法还原，供下面的生效条与矩阵共用。 */
+function pvRolePair(pv) {
+  const v = (pv && pv.values) || {};
+  const pair = (p, m) => (p && m ? `${p}::${m}` : p || m || "");
+  return {
+    translate: pair(v.translator_provider, v.translator_model),
+    generate: pair(v.provider, v.model),
+  };
+}
+
+/* 「当前生效」条：回答“这个站点现在每个入口用谁译、用谁答”。
+ *
+ * 上一种做法是页面顶部摆一张独立的「当前运行」表，结果同一站点在页面上
+ * 出现两次（表一行、卡一张），而且表里读的是 model-roles 的 resolved——
+ * 那只是**站点默认**，三个板块自己的覆盖（section_resolved）压根没读，
+ * 却写着“实际生效”。现在这张条挪进站点卡，状态在卡头说一次，这里只说
+ * 模型，并且逐入口读 section_resolved / 预问诊配置；跟站点默认相同的
+ * 标「继承」，不同才列真值。配置矩阵在下方负责“改”，这里负责“看”。
+ *
+ * 角色值是「后端::模型」，裸模型名是“按名路由”。显示沿用下拉那套短名
+ * 规则（去厂商前缀 / -Instruct / 量化尾巴），完整值留在 title。 */
+function siteModelName(v) {
+  const full = String(v || "").trim();
+  if (!full) return "未配置";
+  const id = full.includes("::") ? full.slice(full.indexOf("::") + 2) : full;
+  return trimQuant(shortModel(id)) || id;
+}
+function siteLiveStrip(i, plan, pv) {
+  const site = (plan && plan.resolved) || i.roles || {};
+  const sections = (plan && plan.section_resolved) || {};
+  const secs = i.sections || {};
+  const pvPair = pvRolePair(pv);
+  const entries = [
+    { label: "维医", r: sections.med || site },
+    { label: "古籍", r: sections.classic || site },
+    { label: "预问诊", r: pvPair.translate || pvPair.generate ? pvPair : site },
+  ];
+  const cells = entries.map((e) => {
+    const tr = e.r.translate || "";
+    const gen = e.r.generate || "";
+    const inherited = (!tr || tr === site.translate) && (!gen || gen === site.generate);
+    // 短名在不同后端之间会撞（local 的 7B 和 siliconflow 的 7B 同名），
+    // 所以独立配置时把后端名直接写出来，而不是只丢一个"独立"。
+    const ownBase = String(gen || tr).split("::")[0];
+    return `<div class="sl-entry" title="译：${esc(tr || "未配置")}\n答：${esc(gen || "未配置")}">
+      <span class="sl-entry-k">${esc(e.label)}</span>
+      <span class="sl-entry-v"><em>译</em><b>${esc(siteModelName(tr))}</b></span>
+      <span class="sl-entry-v"><em>答</em><b>${esc(siteModelName(gen))}</b></span>
+      ${inherited ? `<span class="sl-inherit" title="与站点默认相同">继承</span>`
+        : `<span class="sl-own" title="独立配置：${esc(ownBase)}">${esc(ownBase || "独立")}</span>`}
+    </div>`;
+  }).join("");
+  return `<div class="sbk-strip${i.status === "running" ? "" : " is-off"}">
+    <span class="sbk-strip-k">当前生效</span>
+    <div class="sbk-strip-entries">${cells}</div>
+    <span class="sbk-strip-note">改下方任一配置即时同步</span>
+  </div>`;
+}
+
 /* --------------------------------------------------------- 站点卡（一卡一站） */
 /*
  * 以前这块是「一张全局角色卡 + 一列只读站点卡 + 编辑弹窗」。三处都别扭：
@@ -6319,7 +6483,7 @@ function siteStatusBadge(st) {
  *    等弹窗关。截图里那些参数一个都看不见，等于每次都在盲找。
  * 3. 弹窗一关，卡片上还是旧的只读摘要，改没改成功得靠记性。
  *
- * 现在一个站点一张大卡，卡内按「绑定 / 模型角色 / 答案 / 界面文案」分区，
+ * 现在一个站点一张大卡，卡内按「绑定 / 模型角色 / 答案」分区，
  * 所有字段就地可改，改完即存（后端热生效，只有端口和监听会重启）。
  */
 
@@ -6330,11 +6494,13 @@ function siteStatusBadge(st) {
  * 而且"选后端"这件事本身就不够：翻译和推理经常落在同一个本地服务上，
  * 但用不同的模型（hy-mt2-1.8b 专翻，doctor-7b 专答）。只能选后端，等于
  * 逼用户为了换个翻译模型去改后端自己的 model，然后推理也跟着一起变。
- * 所以每个后端展开成一组：组内第一项是「默认 · 后端自己的模型」，其余是
- * 这个后端能用的模型。值写成「后端::模型」，只写后端名仍然合法（旧配置）。
+ * 所以每个后端展开成一组，组里只列这个后端能用的模型，值写成「后端::模型」。
+ * 不再有「默认」项：角色要么留空跟随上级，要么钉死到一个具体模型。
+ * 旧配置里只写后端名的值会自动落到该后端的 model（仍是那个具体模型），
+ * 保存一次就变成显式值，不会被浏览器静默换成别的第一项。
  */
 function provSelect(role, cur, providers, meta, defProvider, headLabel) {
-  const head = `<option value="">${esc(headLabel || `跟随系统（${defProvider || "-"}）`)}</option>`;
+  const head = `<option value="">${esc(headLabel || "跟随上级")}</option>`;
   const ref = String(cur || "");
   const cut = ref.indexOf("::");
   const curBase = cut >= 0 ? ref.slice(0, cut) : ref;
@@ -6342,34 +6508,72 @@ function provSelect(role, cur, providers, meta, defProvider, headLabel) {
 
   const groups = (providers || []).map((name) => {
     const m = (meta || []).find((x) => x.name === name) || {};
-    const bits = [m.local === false ? "云端" : "本地"];
-    if (!m.ready) bits.push(m.ready_reason || "不可用");
-    else if (m.status === "ok") bits.push("就绪");
-    else if (m.status) bits.push(statusText(m.status));
-    const label = `${name}（${bits.join(" · ")}）`;
+    // 组名只写后端名。原来这里挂「云端 · 就绪」「本地 · 超时」，可探测状态
+    // 跟"这个角色用谁"是两件事：本地显示超时往往只是模型没启动，用户却以为
+    // 后端坏了；而且状态是上一次探测的快照，会在下拉里待到下次刷新。要看
+    // 通不通去「模型服务」页，那里是实时的。悬停仍能看到完整说明。
+    const label = name;
 
-    // 配置清单和探测结果两个来源都要：只认清单会漏掉"服务上确实有、只是没
-    // 登记"的模型（恰恰是最想选的那批）；只认探测则在服务没起来时一片空。
+    // 只列「模型服务」页里已经加入的模型（config/models.yaml 的 models 清单）。
+    // 探测回报的那批刻意不进来：siliconflow 61 个、aliyun 147 个，那是服务商的
+    // 全量目录，不是"我要用哪些"。站点这一列回答的是"这个入口用谁"，候选必须
+    // 是已经挑过的；想用一个没在清单里的模型，先去模型页把它加进来——那里的
+    // 下拉本来就是挑模型的地方（选一下就会进清单）。
     const seen = new Set();
     const models = [];
     for (const it of (m.models || [])) {
       const id = String((it && it.id) || "").trim();
       if (id && !seen.has(id)) { seen.add(id); models.push(id); }
     }
-    for (const id of (m.probed || [])) {
-      const s = String(id || "").trim();
-      if (s && !seen.has(s)) { seen.add(s); models.push(s); }
-    }
 
-    const dftSel = curBase === name && !curModel ? " selected" : "";
-    const dft = `<option value="${esc(name)}"${dftSel}>默认${
-      m.model ? " · " + esc(m.model) : ""}</option>`;
-    const rest = models.map((id) => {
+    // 旧配置只有后端名、没有模型时，落到这个后端自己的 model 上——但它是
+    // 作为一个**具体模型**被选中的，界面上不再出现"默认"这项。该模型若已
+    // 不在清单里，补一条占位把 selected 留住，等用户保存时写成显式值。
+    const legacyDefault = curBase === name && !curModel && Boolean(m.model);
+    const missingModel = curBase === name
+      ? (curModel && !seen.has(curModel) ? curModel
+        : (legacyDefault && !seen.has(m.model) ? m.model : ""))
+      : "";
+    const missing = missingModel
+      ? `<option value="${esc(`${name}::${missingModel}`)}" selected title="${esc(missingModel)}">${esc(shortModel(missingModel))}（未加入清单）</option>`
+      : "";
+    // 后端连 model 都没配的极端旧值：不能让它静默变成第一项，留个看得见的占位。
+    const legacyNoModel = curBase === name && !curModel && !m.model
+      ? `<option value="${esc(name)}" selected>${esc(name)}（未指定模型）</option>`
+      : "";
+    // 显示名去掉「厂商/」前缀和 -Instruct 尾巴；一组里人人都带的量化后缀
+    // （本地那组五个都是 -Q4_K_M）也只留一份在 title，不重复读五遍。完整 id
+    // 始终在 title。撞名才退回全名——不同厂商的同名模型挤在一个后端下的
+    // 可能性小，但不能假设为零。
+    const shorts = models.map((id) => shortModel(id));
+    const common = commonSuffix(shorts);
+    const labels = shorts.map((s) => shortModel(common && s.length > common.length
+      ? s.slice(0, -common.length) : s));
+    const counts = new Map();
+    labels.forEach((s) => counts.set(s, (counts.get(s) || 0) + 1));
+    // 本地模型一个模型一个进程：没启动的那个选了也调不通。以前这里不标状态，
+    // 理由是"探测快照会过期"——但过期的代价是"选了才知道"，而现在后端已经
+    // 会在请求时硬校验，UI 再瞒着就成了明知故问。只标未启动，不标其它状态：
+    // 就绪是常态，一排「就绪」纯属噪音。
+    const liveState = new Map(
+      (m.models || []).map((x) => [String(x.id || ""), String(x.state || "")]));
+    const isLocal = Boolean(m.local);
+    const rest = models.map((id, i) => {
       const val = `${name}::${id}`;
-      const sel = curBase === name && curModel === id ? " selected" : "";
-      return `<option value="${esc(val)}"${sel}>${esc(id)}</option>`;
+      const sel = (curBase === name && curModel === id)
+        || (legacyDefault && id === m.model) ? " selected" : "";
+      const dup = counts.get(labels[i]) > 1;
+      const text = dup ? id : labels[i];
+      const st = isLocal ? liveState.get(id) || "" : "";
+      const tag = !st || st === "running" ? ""
+        : st === "starting" ? " · 启动中" : " · 未启动";
+      const tip = st && st !== "running"
+        ? (st === "starting" ? "正在加载权重" : "本地模型没在跑，选它会调不通，到「模型服务」页点启动")
+        : id;
+      return `<option value="${esc(val)}"${sel} title="${esc(tip)}">${
+        esc(text + tag)}</option>`;
     }).join("");
-    return `<optgroup label="${esc(label)}">${dft}${rest}</optgroup>`;
+    return `<optgroup label="${esc(label)}">${legacyNoModel}${missing}${rest}</optgroup>`;
   }).join("");
 
   // 当前值指向一个已删除/改名的后端时，它的 optgroup 根本不存在，浏览器会
@@ -6413,17 +6617,27 @@ function roleText(v) {
   return String(v || "-").replace("::", " / ");
 }
 
+async function openPrevisitPrompt() {
+  const cfg = state.pvCfg || await api("/api/previsit/config");
+  state.pvCfg = cfg;
+  const value = String((cfg.values || {})["prompts.chat"] || "");
+  showModal("预问诊提示词", `<textarea id="pvPromptEditor" rows="18"
+    style="width:100%;resize:vertical">${esc(value)}</textarea>`, async () => {
+    const text = $("pvPromptEditor").value;
+    state.pvCfg = await jsonSend("PUT", "/api/previsit/config", {
+      values: { "prompts.chat": text },
+    });
+    toast("预问诊提示词已保存");
+  }, { wide: true, okLabel: "保存" });
+}
+
 const LANG_NAME = { ug: "维吾尔语（RTL）", zh: "中文", en: "English" };
 
-/* 2026-11-13 第四次整理：站点页不再「点一下开一层窗」。
- * 旧形态是卡上三行参数 + 「全部参数」+「预问诊参数」四处入口，点谁都弹一个
- * modal，modal 里还分三个页签，提示词再叠一层抽屉 —— 改个端口要开两层窗、
- * 切一次页签。现在三段配置整段铺在卡片下面，预问诊参数也在同一页，
- * 就地改、就地存。窗口只剩「新建站点」和长文本用的提示词抽屉。
+/* 站点页把常用配置直接铺在卡片下面，就地修改和保存。
  *
  * 下面的 siteInlinePanels() 复用原弹窗那套 scfg-* 控件：data-f 字段名一个没动，
  * readSiteBlock() 照旧全量读，所以后端接口零改动。 */
-function siteBlock(i, meta, plan, defProv, pv) {
+function siteBlock(i, meta, plan, defProv, pv, kbc) {
   const running = i.status === "running";
   const external = i.status === "external";
   const busy = i.status === "starting" || i.status === "stopping";
@@ -6431,12 +6645,16 @@ function siteBlock(i, meta, plan, defProv, pv) {
     ? `<span class="sbk-dim warn" title="页面语言按文案内容判定，下拉只在判不出时兜底"
         >实际显示：${esc(LANG_NAME[i.content_lang] || i.content_lang)}</span>`
     : "";
-  const stateText = running
-    ? (i.uptime_s ? "已运行 " + uptime(i.uptime_s) : "运行中")
-    : external
-      ? ((i.managed_by && i.managed_by.pid) ? "PID " + i.managed_by.pid
-        : "另开的那个后台在跑")
-      : "未运行";
+  // 状态是卡片自己的事：一个站点一张卡，卡头把名字、状态、时长、端口、
+  // URL 和操作一次说完。以前顶部另摆一张「当前运行」表，同一站点出现两遍。
+  const metaBits = [
+    `<span class="sbk-port">:${esc(String(i.port || ""))}</span>`,
+    `<span class="sbk-state"><i class="dot ${siteStatusDot(i.status)}"></i><b${
+      running ? " class=is-on" : ""}>${esc(siteStatusWord(i.status))}</b>${
+      siteStatusTail(i) ? `<span>${esc(siteStatusTail(i))}</span>` : ""}</span>`,
+    i.public ? `<span>局域网可访问</span>` : "",
+    shown,
+  ].filter(Boolean);
 
   /* 一段说明折成一行，点开看全文。自检/备注是"要看时才看"的信息，
    * 维吾尔文样本还带 RTL 混排，默认全展开会把一张卡撑成半屏。 */
@@ -6467,9 +6685,8 @@ function siteBlock(i, meta, plan, defProv, pv) {
       <div class="sbk-idblock">
         <div class="sbk-id">
           <span class="sbk-name">${esc(i.name)}</span>
-          ${siteStatusBadge(i.status)}
-          <span class="sbk-meta">端口 ${i.port} · ${stateText}${
-            i.public ? " · 局域网可访问" : ""}${shown}</span>
+          ${metaBits.length
+            ? `<span class="sbk-meta">${metaBits.join(" · ")}</span>` : ""}
         </div>
         <a class="sbk-url" href="${esc(i.url)}" target="_blank"
           rel="noreferrer">${esc(i.url)}</a>
@@ -6487,12 +6704,12 @@ function siteBlock(i, meta, plan, defProv, pv) {
       </div>
     </div>
 
-    <div class="site-inline" data-sinline>
-      ${siteInlinePanels(i, meta, plan, defProv, pv)}
-      <div class="sif-savebar">
-        <span class="sif-save-hint">改动写进 <code>config/instances.yaml</code>：
-          模型、语言、文案立即生效；<b>端口</b>和<b>局域网可访问</b>动到 socket，保存后会重启这个站点。</span>
-        <button class="primary-btn" data-save-inline>保存并生效</button>
+    ${siteLiveStrip(i, plan, pv)}
+    <div class="site-inline" data-sinline data-kbid="${esc(String(i.kb_id || ""))}">
+      ${siteInlinePanels(i, meta, plan, defProv, pv, kbc)}
+      <div class="sif-savebar" data-save-state>
+        <span class="sif-save-hint">回答行为按模块存（维医库 / 古籍库 / previsit.yaml），其余存 instances.yaml；改完即生效</span>
+        <span class="sif-save-msg">就绪</span>
       </div>
     </div>
 
@@ -6509,257 +6726,313 @@ function siteBlock(i, meta, plan, defProv, pv) {
  * 关键约束：**所有 data-f 字段名一个都不改**。readSiteBlock() 遍历站点卡内的
  * [data-f] 组 payload，三段都在同一个 DOM 里，保存一次全量提交，后端零改动。
  */
-function siteInlinePanels(i, meta, plan, defProv, pv) {
+function siteInlinePanels(i, meta, plan, defProv, pv, kbc) {
   const d = state.sites || {};
   const roles = i.roles || {};
-  const a = i.alt || {};
-  const opt = (v, label, cur) =>
-    `<option value="${v}"${String(cur) === String(v) ? " selected" : ""}>${esc(label)}</option>`;
-  const kbOpts = (d.kbs || []).map((k) =>
-    `<option value="${k.id}"${k.id === i.kb_id ? " selected" : ""}>${esc(k.name)}</option>`).join("");
   const classicCur = i.classic_kb_id || 0;
-  const classicOpts = opt(0, "不单独分库（按标题分）", classicCur)
-    + (d.kbs || []).map((k) => opt(k.id, k.name, classicCur)).join("");
   const lo = d.port_range ? d.port_range[0] : 8800;
   const hi = d.port_range ? d.port_range[1] : 8899;
 
-  const toggle = (field, on, label) => `<label class="toggle">
-      <input type="checkbox" data-f="${field}"${on ? " checked" : ""}>
-      <span class="sw" aria-hidden="true"></span>
-      <span class="toggle-label">${esc(label)}</span></label>`;
-  const text = (field, val, ph, dir) => `<input data-f="${field}" dir="${dir || "auto"}"
-      value="${esc(val || "")}" placeholder="${esc(ph || "留空用默认")}">`;
   const sec = (key) => (i.sections && i.sections[key]) || {};
   const secOn = (key) => sec(key).enabled !== false;
   const sel = (field, role, cur, title, headLabel) =>
     `<select data-f="${field}" title="${esc(title)}">${
-      provSelect(role, cur, d.providers, meta, defProv, headLabel)}</select>`;
+      provSelect(role, cur, d.providers, meta, defProv,
+        headLabel || (field.startsWith("sec_") ? "跟随站点" : "跟随上级"))}</select>`;
 
   // 一行字段：标签在左、控件在右，说明放在控件下方，不再往控件行里塞小字。
-  const field = (label, control, note, cls = "") => `<div class="scfg-field ${cls}">
-      <label>${esc(label)}</label>${control}${note ? `<small>${esc(note)}</small>` : ""}
+  /* ---------- 01 入口与模型（2026-11-22 加提示词列）----------
+   * 一行 = 一个入口：翻译模型 / 推理模型 / 提示词。提示词先前缩在表下一排
+   * 小链接里（「角色提示词 · 维医板块 · 古籍板块 · 预问诊」），四件事挤成一条，
+   * 想改古籍的提示词得先记住它对应上面第几行。现在按钮就在自己那一行的行尾，
+   * 点哪行配哪行，不用在两张表之间对号。
+   *
+   * 入口开关、显示名、检索库仍然不在表里露面，但字段不能从 DOM 里凭空消失：
+   * readSiteBlock 是全量提交，后端 sections 又是整份替换（coerce_sections 对缺的
+   * enabled 回落成「全开」、name 回落成空串）。少一个 sec_*_enabled，用户改一次
+   * 模型，被关掉的入口就自己回来了。所以把被移除的字段原样塞进 .et-keep 隐藏区
+   * ——payload 一行不改，后端零改动。data-f 字段名一个没动。 */
+  const pvPair = pvRolePair(pv);
+  const row = (cells, cls = "") => `<tr class="${cls}">${cells}</tr>`;
+  const keep = (f, v) => `<input type="hidden" data-f="${f}" value="${esc(v)}">`;
+  const keepChk = (f, on) =>
+    `<input type="checkbox" data-f="${f}"${on ? " checked" : ""} tabindex="-1">`;
+  const keepFields = `<div class="et-keep" hidden aria-hidden="true">
+      ${keep("kb_id", i.kb_id || 0)}
+      ${keep("classic_kb_id", classicCur)}
+      ${["med", "classic", "pv"].map((k) =>
+        keepChk(`sec_${k}_enabled`, secOn(k)) + keep(`sec_${k}_name`, sec(k).name || "")
+      ).join("")}
     </div>`;
-  const card = (title, desc, body, extraClass = "") => `<section class="scfg-card ${extraClass}">
-      <div class="scfg-card-head">
-        <div class="scfg-card-title"><b>${esc(title)}</b><span>${esc(desc)}</span></div>
-      </div>
-      <div class="scfg-card-body">${body}</div>
-    </section>`;
+  /* 行内只放名字 + 一行小字，和模型页的清单行（名字 / 元信息）一模一样：
+     徽章、色块这类"另一套语言"不进这张表。 */
+  const entryCell = (label, note = "留空跟随站点默认") => `<td class="et-name">
+      <b>${esc(label)}</b><span>${esc(note)}</span></td>`;
+  const defaultCell = entryCell("站点默认", "其它入口留空时继承这里");
 
-  /* ---------- 页 1：板块与知识库 ---------- */
-  const secCard = (key, label, defName, extra, hint) => {
-    const on = secOn(key);
-    return `<article class="scfg-card${on ? "" : " is-off"}" data-sec-card="${key}">
-      <div class="scfg-card-head">
-        <label class="toggle" title="关掉后这个入口在站点上真的消失（连地址一起）">
-          <input type="checkbox" data-f="sec_${key}_enabled" ${on ? "checked" : ""}>
-          <span class="sw" aria-hidden="true"></span>
-          <span class="toggle-label">显示</span></label>
-        <div class="scfg-card-title"><b>${esc(label)}</b><span>${esc(hint)}</span></div>
-        <span class="scfg-badge${on ? " on" : ""}">${on ? "已显示" : "已隐藏"}</span>
-      </div>
-      <div class="scfg-card-body">
-        ${field("显示名", `<input data-f="sec_${key}_name" dir="auto"
-          value="${esc(sec(key).name || "")}" placeholder="留空用「${esc(defName)}」" maxlength="24">`)}
-        ${extra}
-      </div>
-    </article>`;
-  };
+  /* 行尾那格：提示词。按钮的锚点各不一样——站点默认行开的是「角色提示词」
+   * （按后端存），三个板块行各开自己 scope 的抽屉，预问诊开它自己那份
+   * previsit.yaml。文字统一写「配置」，列头已经说明了这一列是什么。 */
+  const promptCell = (attr) =>
+    `<td class="et-prompt"><button class="mini" type="button" ${attr}>配置</button></td>`;
+  const cell = (label, note = "留空跟随站点默认") => entryCell(label, note);
 
-  const secPanel = `
-    <div class="scfg-cards">
-      ${secCard("med", "维医问答", "维医问答",
-        field("检索知识库", `<select data-f="kb_id">${kbOpts}</select>`),
-        "站点的主入口，默认绑定主知识库")}
-      ${secCard("classic", "古籍问答", "古籍问答",
-        field("检索知识库", `<select data-f="classic_kb_id">${classicOpts}</select>`,
-          "选「不单独分库」时按文档标题含「古籍」来分流"),
-        "只在这个库里检索，与维医问答互不干扰")}
-      ${secCard("pv", "预问诊", "预问诊",
-        field("参数", `<button class="mini" type="button" data-goto-inline="pvInline"
-          >到本页参数 ↓</button>`,
-          "模型、轮次与提示词在本页最下面"),
-        "不检索知识库，走独立的多轮问诊引擎")}
-    </div>`;
-
-  /* ---------- 页 2：模型与提示词（矩阵） ---------- */
-  const resolved = (plan && plan.resolved) || {};
-  // 预问诊的两个模型位不在实例 roles 里，而在 config/previsit.yaml 的覆盖层上
-  // （全局一份，不按站点分）。这里只把当前值拼成 provSelect 认的「后端::模型」
-  // 形状，保存时再拆回 provider / model 两个键。
-  const pvVals = (pv && pv.values) || {};
-  const pvRef = (prov, mdl) => {
-    const p = String(prov || "").trim();
-    const m = String(mdl || "").trim();
-    if (!p) return m;                       // 只配了模型：原样显示，别丢
-    return m ? `${p}::${m}` : p;
-  };
-  const pvTrCur = pvRef(pvVals.translator_provider, pvVals.translator_model);
-  const pvGenCur = pvRef(pvVals.provider, pvVals.model);
-  const mrow = (label, sub, tr, gen, prompt, cls = "") => `<tr class="${cls}">
-      <td class="scfg-mrow-k"><b>${esc(label)}</b><span>${esc(sub)}</span></td>
-      <td>${tr}</td><td>${gen}</td><td>${prompt}</td></tr>`;
-  const promptBtn = (attrs, label) =>
-    `<button class="mini" type="button" ${attrs}>${esc(label)}</button>`;
-
-  const modelPanel = `
-    <div class="scfg-lead accent"><b>留空 = 跟随上一级</b>
-      <span>板块覆盖站点默认，表里越靠下的行越优先。</span></div>
-    <div class="scfg-matrix-wrap">
-      <table class="scfg-matrix">
+  const entryPanel = `
+    <div class="et-wrap">
+      ${keepFields}
+      <table class="et-table">
         <thead><tr>
-          <th>入口 / 层级</th><th>翻译模型</th><th>推理模型</th><th>提示词</th>
+          <th>入口</th><th>翻译模型</th><th>推理模型</th>
+          <th class="et-th-act">提示词</th>
         </tr></thead>
         <tbody>
-          ${mrow("站点默认", "所有板块的兜底值",
-            `<div class="scfg-cell-row">${sel("role_translate", "translate", roles.translate,
-              "先把维吾尔语提问译成中文去检索，再把中文答案译回去")}
-              <button class="mini" type="button" data-trtest
-                title="发一句真实翻译，验证这个模型通不通、译得对不对">测试</button></div>`,
-            sel("role_generate", "generate", roles.generate, "读检索到的资料组织答案"),
-            promptBtn("data-open-global-prompt", "角色提示词"),
-            "scfg-mrow-default")}
-          ${mrow(String(sec("med").name || "").trim() || "维医问答", "板块级覆盖 · 只影响本入口",
-            sel("sec_med_role_translate", "translate", (sec("med").roles || {}).translate,
-              "维医问答的翻译模型；留空跟随站点默认"),
-            sel("sec_med_role_generate", "generate", (sec("med").roles || {}).generate,
-              "维医问答的推理模型；留空跟随站点默认"),
-            promptBtn('data-open-prompt="med"', "板块提示词"))}
-          ${mrow(String(sec("classic").name || "").trim() || "古籍问答", "板块级覆盖 · 只影响本入口",
-            sel("sec_classic_role_translate", "translate", (sec("classic").roles || {}).translate,
-              "古籍问答的翻译模型；留空跟随站点默认"),
-            sel("sec_classic_role_generate", "generate", (sec("classic").roles || {}).generate,
-              "古籍问答的推理模型；留空跟随站点默认"),
-            promptBtn('data-open-prompt="classic"', "板块提示词"))}
-          <tr class="scfg-mrow-soft">
-            <td class="scfg-mrow-k"><b>预问诊</b><span>独立引擎 · 不随上表继承</span></td>
-            <td>${sel("pv_role_translate", "translate", pvTrCur,
-              "维语会话专用的翻译模型；留空 = 内置强模型（本地 7B 写不了维语）。只有模型名、没有后端时，按模型名路由。",
-              "内置默认（DeepSeek-V4.1-Flash）")}</td>
-            <td>${sel("pv_role_generate", "generate", pvGenCur,
-              "预问诊的推理模型；留空 = 跟随后台当前后端")}</td>
-            <td>${promptBtn('data-goto-inline="pvInline"', "本页参数 ↓")}</td>
-          </tr>
+          ${row(`${defaultCell}
+            <td>${sel("role_translate", "translate", roles.translate,
+              "先把维吾尔语提问译成中文去检索，再把中文答案译回去")}</td>
+            <td>${sel("role_generate", "generate", roles.generate, "读检索到的资料组织答案")}</td>
+            ${promptCell("data-open-global-prompt")}`, "scfg-mrow-default")}
+          ${row(`${cell("维医问答")}
+            <td>${sel("sec_med_role_translate", "translate", (sec("med").roles || {}).translate,
+              "维医问答的翻译模型；留空跟随站点默认")}</td>
+            <td>${sel("sec_med_role_generate", "generate", (sec("med").roles || {}).generate,
+              "维医问答的推理模型；留空跟随站点默认")}</td>
+            ${promptCell('data-open-prompt="med"')}`)}
+          ${row(`${cell("古籍问答")}
+            <td>${sel("sec_classic_role_translate", "translate", (sec("classic").roles || {}).translate,
+              "古籍问答的翻译模型；留空跟随站点默认")}</td>
+            <td>${sel("sec_classic_role_generate", "generate", (sec("classic").roles || {}).generate,
+              "古籍问答的推理模型；留空跟随站点默认")}</td>
+            ${promptCell('data-open-prompt="classic"')}`)}
+          ${row(`${cell("预问诊")}
+            <td>${sel("pv_role_translate", "translate", pvPair.translate,
+              "预问诊维语翻译模型", "跟随站点默认")}</td>
+            <td>${sel("pv_role_generate", "generate", pvPair.generate,
+              "预问诊推理模型", "跟随站点默认")}</td>
+            ${promptCell("data-open-prompt=\"previsit\"")}`)}
         </tbody>
       </table>
     </div>
-    <div class="tr-out scfg-tr-out" data-trout hidden></div>
-    <div class="scfg-footnote">
-      提示词顺序与模型相反：<code>后端 &gt; 板块 &gt; 角色默认 &gt; 内置</code>，
-      同名字段两层都配时后端级胜出。当前生效：译 <b>${esc(roleText(resolved.translate))}</b>
-      · 答 <b>${esc(roleText(resolved.generate))}</b>。
+    <div class="et-links">
+      <span class="et-links-k">模型自检</span>
+      <button class="mini" type="button" data-trtest
+        title="发一句真实翻译，验证翻译模型通不通、译得对不对">测试翻译</button>
+    </div>
+    <div class="tr-out scfg-tr-out" data-trout hidden></div>`;
+
+  /* ---------- 回答行为：站点主体的问答旋钮 ----------
+   * 拒答 / 生成温度 / 会话历史这七项，是"怎么答"而不是"这个库装了什么"。
+   * 以前它们摆在后台「对话」页——那是检索调试台，不是用户真正提问的地方，
+   * 于是出现主次错位：旋钮在测试台，主体网站却用写死的常量。现在回到站点：
+   * 站点是主体，这七项就该跟站点走，改完 PATCH 到站点主库，前台网站立刻生效。
+   *
+   * 值来自 loadSiteKbConfigs 取回的参数快照（按主库 kb_id）。控件用 data-ab
+   * 标记（不是 data-f）——它们写进 kb.config_json，不是 instances.yaml，
+   * 保存时单独走 /api/kb/{id}/config，不能混进 readSiteBlock 的 payload。 */
+  const abKeys = {
+    temp: "generation.temperature",
+    turns: "chat.history_turns", budget: "chat.history_token_budget",
+    refuseOn: "refusal.enabled", refuseScore: "refusal.min_score",
+    refuseMargin: "refusal.min_margin", refuseSoft: "refusal.soft_margin",
+  };
+  const valOf = (vals, key) => {
+    const v = (vals || {})[key];
+    return v === undefined || v === null ? "" : v;
+  };
+  /* 一行一个参数：左边名字（下面挂一行说明），右边控件。跟首页「运行状态」
+   * 卡里的标签 / 值对齐是同一套，不再「卡里再分块、块里再两列」。 */
+  const srow = (label, note, ctl) => `<div class="sif-row">
+      <span class="sif-k"><b>${esc(label)}</b>${note ? `<em>${esc(note)}</em>` : ""}</span>
+      <span class="sif-v">${ctl}</span>
     </div>`;
+  const abInput = (vals, key, attrs) =>
+    `<input data-ab="${esc(key)}" ${attrs} value="${esc(valOf(vals, key))}"
+      placeholder="跟随默认">`;
+  const sw = (attr, on) => `<label class="toggle">
+      <input type="checkbox" ${attr}${on ? " checked" : ""}>
+      <span class="sw" aria-hidden="true"></span></label>`;
+
+  /* 三个模块各一套参数。维医写 kb_id、古籍写 classic_kb_id、预问诊写
+   * previsit.yaml；哪个面板改了只 PATCH 自己那份，互不串值。
+   *
+   * 为什么非得分开：拒答阈值是"这一库的相似度分布"量出来的。维医标定的
+   * 0.35 套到古籍上，要么满屏"资料不够硬"，要么一条都不拒——两个库的分数
+   * 分布根本不是一个量级。以前只有一份全局值，等于逼用户二选一。 */
+  const kbcfgs = kbc || {};
+  const medKbId = Number(i.kb_id) || 0;
+  const clsKbId = Number(i.classic_kb_id) || medKbId;
+  const medCfg = kbcfgs[medKbId] || null;
+  const clsCfg = kbcfgs[clsKbId] || null;
+  const medVals = (medCfg && medCfg.values) || {};
+  const clsVals = (clsCfg && clsCfg.values) || {};
+  const pvCfgVals = (pv && pv.values) || {};
+  const calibOf = (cfg) => Boolean(cfg && (cfg.calibrated_keys || []).includes(abKeys.refuseScore));
+
+  const answerRows = (vals, calib) => `
+      ${srow("启用拒答", "资料不够硬时说实话，而不是编",
+        sw(`data-ab="${abKeys.refuseOn}"`, vals[abKeys.refuseOn] !== false))}
+      ${srow("分数阈值", calib ? "已被标定覆盖，手改会覆盖标定值" : "低于它判为资料不够硬",
+        abInput(vals, abKeys.refuseScore, 'type="number" min="0" max="1" step="0.005"'))}
+      ${srow("区分度阈值", "低于它就算分不开，宁可不答",
+        abInput(vals, abKeys.refuseMargin, 'type="number" min="0" max="0.5" step="0.005"'))}
+      ${srow("低置信提醒", "命中这个区间只在答案上挂提示",
+        abInput(vals, abKeys.refuseSoft, 'type="number" min="0" max="0.5" step="0.005"'))}
+      ${srow("生成温度", "越高越发散，引用编号越易漂",
+        abInput(vals, abKeys.temp, 'type="number" min="0" max="2" step="0.05"'))}
+      ${srow("历史轮数", "多轮对话带几轮上文",
+        abInput(vals, abKeys.turns, 'type="number" min="0" max="20" step="1"'))}
+      ${srow("历史预算", "字符 / token 上限",
+        abInput(vals, abKeys.budget, 'type="number" min="0" max="8000" step="100"'))}`;
+
+  /* 预问诊不走检索：没有召回分，也就没有拒答阈值；会话状态由问诊流程自己
+   * 管，不是聊天历史。它真正可调的是怎么生成，所以只给两项，别摆一排
+   * 点了不起作用的旋钮。 */
+  const pvRows = `
+      ${srow("生成温度", "脚本化追问，温度高容易跑题",
+        `<input data-ab="temperature" type="number" min="0" max="2" step="0.05"
+          value="${esc(valOf(pvCfgVals, "temperature"))}" placeholder="跟随默认">`)}
+      ${srow("单次上限", "一次回复的 token 上限，超出会被截断",
+        `<input data-ab="max_tokens" type="number" min="64" max="4096" step="32"
+          value="${esc(valOf(pvCfgVals, "max_tokens"))}" placeholder="跟随默认">`)}`;
+
+  const abPanel = (panel, src, note, body) => `<div class="sif-flat ab-panel"
+      data-abpanel="${panel}" data-absrc="${esc(src)}"${panel === "med" ? "" : " hidden"}>
+      ${note ? `<div class="sif-note">${esc(note)}</div>` : ""}
+      ${body}
+    </div>`;
+
+  /* 面板顶上那句灰字说清"这份参数存在哪、谁在用"——三个面板长得一模一样，
+   * 不说清楚就只能靠猜。古籍没独立库时（classic_kb_id 为空）它跟维医共用
+   * 同一份，这时得直说，否则用户改完维医、回头看古籍"也变了"会当成 bug。 */
+  const classicShare = !Number(i.classic_kb_id) || clsKbId === medKbId;
+  const answerPanel = `
+    <div class="tabs-bar ab-tabs" data-abtabs>
+      <button type="button" data-abtab="med" class="active">维医问答</button>
+      <button type="button" data-abtab="classic">古籍问答</button>
+      <button type="button" data-abtab="pv">预问诊</button>
+    </div>
+    ${abPanel("med", `kb:${medKbId}`,
+      `存维医检索库（#${medKbId}）；前台维医问答与后台调试对话共用这一份。`,
+      answerRows(medVals, calibOf(medCfg)))}
+    ${abPanel("classic", `kb:${clsKbId}`,
+      classicShare
+        ? `古籍没有独立检索库，参数跟维医是同一份（#${medKbId}）。`
+        : `存古籍检索库（#${clsKbId}）；古籍题按这里的阈值判资料够不够硬。`,
+      answerRows(clsVals, calibOf(clsCfg)))}
+    ${abPanel("pv", "pv",
+      "预问诊是脚本化问诊，不走检索，所以只有生成参数；它的提示词在 01 段「预问诊」那行里改。",
+      pvRows)}`;
 
   /* ---------- 页 3：站点设置 ---------- */
-  // 说明只写一次：两个语言栏各贴一遍同样的长句纯属重复。
-  const copyField = (lang, label, note = "") => field(label,
-    `<button class="mini" type="button" data-open-copy="copy_${esc(lang || "ug")}"
-      >打开提示词配置</button>`, note);
-
+  /* 这一页只留「运行」三件事（端口 / 监听 / 开机）。
+   *
+   * 语言、语料、产出方式原本也摆在这里，问题不是"多了一张卡"，而是**同一份
+   * 配置有两处落点**：真实值在 config/instances.yaml 的 lang / kb_lang /
+   * answer_mode，这一页又摆一遍、保存时全量 PUT 回去。页面上改完、文件里没变
+   * （或反过来），下次重启又翻回旧值，谁也不知道以哪个为准。这类部署时定一次
+   * 的东西只留配置文件一个落点（instcfg 每次请求现读，改完不用重启）。
+   */
+  /* 运行三项也走同一套行：左边名字 + 说明，右边控件。之前并排三张小卡，
+     和另外两段的"清单"不是一个东西，摆在一起就显出自造语言。 */
   const sitePanel = `
-    <div class="scfg-lead"><b>不常改，但改了要清楚后果</b>
-      <span>端口与「局域网可访问」动到 socket，保存后会重启这个站点；其余立即生效。</span></div>
-    <div class="scfg-cards">
-      ${card("运行", "占哪个端口、谁能连、要不要开机拉起", `
-        ${field("端口", `<input data-f="port" type="number" min="${lo}" max="${hi}" value="${i.port}">`,
-          "改这里会重启站点")}
-        ${field("监听", toggle("public", i.public, "局域网可访问"), "只监听回环时外部访问不到")}
-        ${field("开机", toggle("autostart", i.autostart, "后台启动时自动拉起"))}
-      `)}
-      ${card("语言与答案", "界面、语料、答案先走哪条路", `
-        ${field("界面与回答语言", `<select data-f="lang">
-          ${opt("ug", "维吾尔语（从右往左）", i.lang)}
-          ${opt("zh", "中文", i.lang)}
-          ${opt("en", "English", i.lang)}</select>`)}
-        ${field("知识库内容的语言", `<select data-f="kb_lang">
-          ${opt("zh", "中文语料（维语提问先译成中文）", i.kb_lang || "zh")}
-          ${opt("ug", "维吾尔语语料（直接检索）", i.kb_lang)}
-          ${opt("en", "英语语料", i.kb_lang)}</select>`)}
-        ${field("产出方式", `<select data-f="answer_mode">
-          ${opt("translate", "先中后译（稳 · 慢一倍）", i.answer_mode || "translate")}
-          ${opt("direct", "直接维语作答（快 · 易跑偏）", i.answer_mode)}</select>`,
-          "同一份资料，两种产出路径", "wide")}
-      `)}
-      ${card("界面文案", "标题、欢迎语、免责在「提示词配置」里改", `
-        ${field("侧栏库名", text("kb_name", i.kb_name, "留空用知识库名"),
-          "主语言界面左侧顶部的标题")}
-        ${copyField(i.lang, "主语言文案",
-          "标题、副标题、欢迎语、示例、免责统一在提示词配置里，保存前自动留快照、可整体回滚")}
-        ${field("另一语言", `<select data-f="alt_lang">
-          ${opt("zh", "中文", a.lang)}
-          ${opt("ug", "维吾尔语", a.lang)}
-          ${opt("en", "English", a.lang)}</select>`, "右上角切换用的那套")}
-        ${field("另一语言侧栏库名", text("alt_kb_name", a.kb_name, "留空用知识库名"))}
-        ${copyField(a.lang || "zh", "另一语言文案")}
-      `, "span-all")}
+    <div class="sif-flat">
+      ${srow("端口", "改这里会重启站点",
+        `<input data-f="port" type="number" min="${lo}" max="${hi}" value="${i.port}">`)}
+      ${srow("监听", "只监听回环时外部访问不到", sw('data-f="public"', i.public))}
+      ${srow("开机", "关掉后每次都要手动启动", sw('data-f="autostart"', i.autostart))}
     </div>`;
 
-  /* 三段常驻，没有页签、没有 hidden：滚动就能看全，保存一次全量提交。
-   * 标题的副句只写定位，不与下面各自那段 scfg-lead 的说明重复。 */
-  const section = (num, key, title, sub, body) => `<section class="sif-sec" data-sif="${key}">
-      <div class="sif-head">
-        <span class="sif-n">${num}</span>
-        <div class="sif-ht"><b>${esc(title)}</b><span>${esc(sub)}</span></div>
-      </div>
+  /* 段头就是全站通用的 .sec-head（h3 + hint），和模型页「本地模型 / 外部模型」
+     一个字不差；不再有 01/02/03 大方块、左说明栏这些只有这一页才有的东西。 */
+  const section = (key, title, sub, body) =>
+    `<section class="sif-sec" data-sif="${key}">
+      <header class="sec-head"><h3>${esc(title)}</h3><span class="hint">${esc(sub)}</span><span class="sp"></span></header>
       <div class="sif-body">${body}</div>
     </section>`;
 
   return `
-    <div class="scfg-summary">
-      <div class="scfg-summary-line">
-        <span class="scfg-summary-k">当前生效</span>
-        <span>译 <b>${esc(roleText(resolved.translate))}</b></span>
-        <span>答 <b>${esc(roleText(resolved.generate))}</b></span>
-        <span class="scfg-summary-side">端口 <b>${i.port}</b> · ${esc(LANG_NAME[i.lang] || i.lang)}</span>
-      </div>
-    </div>
-    ${section("01", "sections", "板块与知识库", "开关 · 显示名 · 绑定库", secPanel)}
-    ${section("02", "models", "模型与提示词", "角色矩阵 · 翻译测试 · 提示词入口", modelPanel)}
-    ${section("03", "site", "站点设置", "端口 · 语言 · 界面文案", sitePanel)}`;
+    ${section("entries", "入口与模型", "每个入口的翻译 / 推理模型与提示词", entryPanel)}
+    ${section("answer", "回答行为", "按模块各自一套：拒答、生成温度、会话历史", answerPanel)}
+    ${section("site", "运行设置", "端口、监听、开机；语言与产出方式改 config/instances.yaml", sitePanel)}`;
 }
 
-/* 内联保存。字段来自站点卡上三段配置区，payload 组装与原来的弹窗回调
- * 逐字一致（readSiteBlock 全量读 + 预问诊两个模型位拆回 previsit 覆盖层），
- * 只是提交动作从「弹窗确定」换成「页面上的保存并生效」。 */
-async function saveSiteInline(name, block) {
+/* 站点配置即时保存：回答行为按模块分别落盘（维医/古籍各 PATCH 自己的库，
+ * 预问诊合并进 previsit.yaml），其余写 instances.yaml / previsit；几处各走
+ * 各的接口，互不污染。
+ * 没有保存按钮——控件 change 后由 queueSiteSave 防抖调用。
+ * 成功只更新卡内状态条，不整页重绘（重绘会打断连续编辑、丢焦点）。
+ * 只有端口改动触发重启时才重绘一次，那时卡片状态本来就变了。 */
+async function saveSiteInline(name, block, dirtyPanels) {
+  const state = block.querySelector("[data-save-state] .sif-save-msg");
   const payload = readSiteBlock(block);
-  // 预问诊的两个模型位是 previsit 的全局覆盖层，不属于这个站点的 spec。
-  const pvTr = payload.pv_role_translate;
-  const pvGen = payload.pv_role_generate;
+  const inline = block.querySelector("[data-sinline]") || block;
+
+  // 回答行为：每个模块一个面板（data-absrc = kb:<id> | pv），各扫各的
+  // [data-ab] 组成一份 patch。不能像以前那样整卡扫一遍——同一组键在三个
+  // 面板里各有一份，混成一份就等于把古籍的阈值写到维医库上。
+  // 数字控件空着 = 没填，不当成 0（0 是合法值，但空是"不动"）。
+  const abPatches = [];
+  inline.querySelectorAll("[data-absrc]").forEach((panel) => {
+    const src = String(panel.dataset.absrc || "");
+    if (!src) return;
+    // 只写这次真正改到的那个模块：一次改动顺手把另外两个库也覆盖一遍，
+    // 既多余又会互相踩（预问诊的 config_save 会 reload_engine，无关的写
+    // 会打断正在进行的问诊）。
+    if (dirtyPanels && !dirtyPanels.has(src)) return;
+    const vals = {};
+    panel.querySelectorAll("[data-ab]").forEach((el) => {
+      const key = el.dataset.ab;
+      if (!key) return;
+      if (el.type === "checkbox") { vals[key] = el.checked; return; }
+      if (el.value === "" || el.value === null) return;
+      const n = Number(el.value);
+      vals[key] = Number.isFinite(n) ? n : el.value;
+    });
+    if (Object.keys(vals).length) abPatches.push({ src, vals });
+  });
+
+  const pvTranslate = payload.pv_role_translate;
+  const pvGenerate = payload.pv_role_generate;
   delete payload.pv_role_translate;
   delete payload.pv_role_generate;
-
   const r = await jsonSend("PUT", `/api/instances/${encodeURIComponent(name)}`, payload);
-
-  // 「后端::模型」拆成 previsit 认的 provider / model 两个键。没有 `::` 时
-  // 有可能是只选了后端，也有可能是只写了模型名（翻译模型按名字路由），
-  // 靠后端清单区分，否则配置没报错但路由头是错的。
-  const provs = (state.sites && state.sites.providers) || [];
-  const split = (v) => {
-    const s = String(v || "").trim();
-    const i = s.indexOf("::");
-    if (i >= 0) return [s.slice(0, i), s.slice(i + 2)];
-    return provs.includes(s) ? [s, ""] : ["", s];
-  };
-  let pvNote = "";
-  if (pvTr !== undefined || pvGen !== undefined) {
-    const values = {};
-    if (pvGen !== undefined) {
-      const [p, m] = split(pvGen);
-      values.provider = p;
-      values.model = m;
-    }
-    if (pvTr !== undefined) {
-      const [p, m] = split(pvTr);
-      values.translator_provider = p;
-      values.translator_model = m;
-    }
-    await jsonSend("PUT", "/api/previsit/config", { values });
-    pvNote = " · 预问诊模型已更新";
+  const values = {};
+  if (pvTranslate !== undefined) {
+    const [provider, model] = splitRoleValue(pvTranslate);
+    values.translator_provider = provider;
+    values.translator_model = model;
   }
-  await renderSites();
-  toast(r.restarted ? `${name} 已保存并重启${pvNote}`
-                    : `${name} 已保存 · 立即生效${pvNote}`);
+  if (pvGenerate !== undefined) {
+    const [provider, model] = splitRoleValue(pvGenerate);
+    values.provider = provider;
+    values.model = model;
+  }
+  // 预问诊面板的参数也进同一次 PUT，别为了一个温度多发一个请求。
+  for (const p of abPatches) {
+    if (p.src !== "pv") continue;
+    Object.assign(values, p.vals);
+  }
+  if (Object.keys(values).length) await jsonSend("PUT", "/api/previsit/config", { values });
+  for (const p of abPatches) {
+    if (!p.src.startsWith("kb:")) continue;
+    const id = Number(p.src.slice(3)) || 0;
+    if (id) await jsonSend("PATCH", `/api/kb/${id}/config`, { values: p.vals });
+  }
+  if (state) {
+    state.textContent = r.restarted ? "已重启" : "已生效";
+    state.className = "sif-save-msg ok";
+  }
+  if (r.restarted) {
+    await renderSites();
+    toast(`${name} 已重启并生效`);
+  }
+  return r;
+}
+
+function splitRoleValue(value) {
+  const raw = String(value || "").trim();
+  const separator = raw.indexOf("::");
+  if (separator < 0) return [raw, ""];
+  return [raw.slice(0, separator), raw.slice(separator + 2)];
 }
 
 /* 站点页所有内联交互都委托给 #viewSite。容器元素本身不随重绘更换（只换
@@ -6772,62 +7045,16 @@ function bindSiteInlineEvents() {
   box.addEventListener("click", async (e) => {
     const card = e.target.closest(".site-block");
 
-    // 保存这个站点的三段配置。重绘会换掉整张卡，catch 里只复位按钮即可。
-    const save = e.target.closest("[data-save-inline]");
-    if (save && card) {
-      save.disabled = true;
-      card.classList.add("saving");
-      try {
-        await saveSiteInline(card.dataset.name, card);
-      } catch (err) {
-        toast(err.message, "err");
-        card.classList.remove("saving");
-        save.disabled = false;
-      }
-      return;
-    }
-
-    // 预问诊参数是全局一份、不属于任何站点，所以它自己有独立的保存条。
-    if (e.target.closest("[data-pv-save]")) {
-      const btn = e.target.closest("[data-pv-save]");
-      btn.disabled = true;
-      try {
-        const out = await jsonSend("PUT", "/api/previsit/config",
-          { values: collectPvValues(box) });
-        state.pvCfg = out;
-        await renderSites();
-        toast(`已保存 ${out.saved.length} 项 · 立即生效`);
-      } catch (err) {
-        toast(err.message, "err");
-        btn.disabled = false;
-      }
-      return;
-    }
-    if (e.target.closest("[data-pv-reset]")) {
-      const btn = e.target.closest("[data-pv-reset]");
-      btn.disabled = true;
-      try {
-        await jsonSend("POST", "/api/previsit/config/reset", {});
-        state.pvCfg = await api("/api/previsit/config");
-        await renderSites();
-        toast("已恢复出厂参数");
-      } catch (err) {
-        toast(err.message, "err");
-        btn.disabled = false;
-      }
-      return;
-    }
-
-    // 页面内锚点：从模型矩阵跳到本页的预问诊参数，不开窗、不切页。
-    const jump = e.target.closest("[data-goto-inline]");
-    if (jump) {
-      const target = $(jump.dataset.gotoInline);
-      if (target) {
-        if (target.tagName === "DETAILS") target.open = true;
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
-        target.classList.add("sif-flash");
-        setTimeout(() => target.classList.remove("sif-flash"), 1200);
-      }
+    // 回答行为的分模块页签：只切显示，不发请求——三个面板的值都已经在 DOM
+    // 里，切回去还能看到刚才填的（切页签不等于保存，保存是控件 change）。
+    const abtab = e.target.closest("[data-abtab]");
+    if (abtab && card) {
+      const key = abtab.dataset.abtab;
+      card.querySelectorAll("[data-abtab]").forEach((b) =>
+        b.classList.toggle("active", b === abtab));
+      card.querySelectorAll("[data-abpanel]").forEach((p) => {
+        p.hidden = p.dataset.abpanel !== key;
+      });
       return;
     }
 
@@ -6836,13 +7063,8 @@ function bindSiteInlineEvents() {
       await openPromptDrawer("");
       return;
     }
-    const cp = e.target.closest("[data-open-copy]");
-    if (cp) {
-      const role = cp.dataset.openCopy || "";
-      await openPromptDrawer("");
-      const sec = [...$("prBody").querySelectorAll(".pr-role")]
-        .find((s) => role && s.textContent.includes(role));
-      if (sec) sec.scrollIntoView({ block: "start" });
+    if (e.target.closest('[data-open-prompt="previsit"]')) {
+      await openPrevisitPrompt();
       return;
     }
     const op = e.target.closest("[data-open-prompt]");
@@ -6890,27 +7112,53 @@ function bindSiteInlineEvents() {
   });
 
   box.addEventListener("change", (e) => {
-    // 板块开关不只是改 checkbox：卡片灰化与徽标要跟着变。
-    const m = /^sec_(med|classic|pv)_enabled$/.exec(e.target.dataset.f || "");
-    if (m) {
-      const card = e.target.closest("[data-sec-card]") ||
-        box.querySelector(`[data-sec-card="${m[1]}"]`);
-      if (card) {
-        const on = Boolean(e.target.checked);
-        card.classList.toggle("is-off", !on);
-        const badge = card.querySelector(".scfg-badge");
-        if (badge) {
-          badge.classList.toggle("on", on);
-          badge.textContent = on ? "已显示" : "已隐藏";
-        }
+    const el = e.target;
+    // data-f / data-ab 是站点配置控件：改动即写回，连续改动合并成一次请求。
+    // 入口开关等值由 .et-keep 里的隐藏字段原样保活，不参与交互，也不会 change。
+    if (el.matches("[data-f], [data-ab]")) {
+      const card = el.closest(".site-block");
+      if (!card) return;
+      // 标脏：回答行为按模块存，改一个模块不该把另外两个库也写一遍。
+      const panel = el.closest("[data-absrc]");
+      if (panel) {
+        card._abDirty = card._abDirty || new Set();
+        card._abDirty.add(panel.dataset.absrc);
       }
-      return;
-    }
-    // 换后端要同步换模型候选，否则留下一个必然 404 的「后端 + 模型」组合。
-    if (e.target.dataset.pv === "provider") {
-      syncPvModelOptions(e.target.value, box);
+      queueSiteSave(card);
     }
   });
+}
+
+/* 即时保存的防抖队列。change 已经是「这个值定了」的语义，260ms 只用来
+ * 合并连点（比如一口气切三行下拉），不让半填的输入被当成最终值发出去。
+ * 每个站点一条队列：多站点各自保存，互不取消。 */
+const _siteSaveTimers = new Map();
+function queueSiteSave(card) {
+  const name = card.dataset.name;
+  const state = card.querySelector("[data-save-state] .sif-save-msg");
+  if (state) {
+    state.textContent = "保存中…";
+    state.className = "sif-save-msg busy";
+  }
+  clearTimeout(_siteSaveTimers.get(name));
+  const timer = setTimeout(async () => {
+    _siteSaveTimers.delete(name);
+    // 先把脏集合取走再清空：保存期间又改了别的模块，那一份会重新标脏、
+    // 重新排队，不会被这次一起吞掉。
+    const dirty = card._abDirty ? new Set(card._abDirty) : new Set();
+    card._abDirty = null;
+    try {
+      await saveSiteInline(name, card, dirty);
+    } catch (err) {
+      toast(err.message, "err");
+      const s = card.querySelector("[data-save-state] .sif-save-msg");
+      if (s) {
+        s.textContent = "保存失败";
+        s.className = "sif-save-msg err";
+      }
+    }
+  }, 260);
+  _siteSaveTimers.set(name, timer);
 }
 
 /* 把一张卡上的控件读成一份完整 payload。
@@ -6968,138 +7216,34 @@ function readSiteBlock(block) {
   return out;
 }
 
-/* 预问诊参数是全局一份（config/previsit.yaml 的差异层），不属于任何站点：
- * 所以它单独成段放在站点卡下面，多站点时也只渲染一次。原来它是一个 modal，
- * 需要「卡上点一下 → 弹窗 → 再关掉」，现在整段表单常驻页面。 */
-function pvGroupsHtml(cfg) {
-  const groups = cfg.groups || [];
-  const fields = cfg.fields || [];
-  const changed = new Set(cfg.overridden || []);
-  return groups.map((g) => {
-    const own = fields.filter((f) => f.group === g.key);
-    if (!own.length) return "";
-    return `<div class="pv-group">
-      <div class="pv-group-head"><b>${esc(g.label)}</b>
-        ${g.desc ? `<span class="hint">${esc(g.desc)}</span>` : ""}</div>
-      <div class="form-grid">${own.map((f) => pvFieldHTML(f, changed, cfg)).join("")}</div>
-    </div>`;
-  }).join("");
-}
-
-function previsitInlineHtml(cfg) {
-  if (!cfg) return `<section class="sif-sec sif-standalone" id="pvInline">
-      <div class="sif-head"><span class="sif-n">04</span>
-        <div class="sif-ht"><b>预问诊参数</b><span>全局配置，不随站点分</span></div></div>
-      <div class="sif-body"><p class="hint">读不到预问诊参数，刷新一下再试。</p></div>
-    </section>`;
-  const rt = cfg.runtime || {};
-  // 只报"现在真在用什么"。槽位/图谱/召回那套早删了，写回去会把真正的
-  // 故障点（维语翻译没接上）盖住。
-  const rtLine = [
-    rt.llm ? `模型 ${esc(rt.model || "已接上")}` : "模型未接上",
-    rt.translator
-      ? `维语翻译 ${esc(rt.translator_model || "已接上")}`
-      : "维语翻译未接上（维语会话会报错，不会退回中文）",
-  ].join(" · ");
-  const file = String(cfg.overrides_path || "").split(/[\\/]/).pop();
-
-  return `<section class="sif-sec sif-standalone" id="pvInline">
-    <div class="sif-head">
-      <span class="sif-n">04</span>
-      <div class="sif-ht"><b>预问诊参数</b><span>全局配置，不随站点分</span></div>
-    </div>
-    <div class="sif-body">
-      <p class="hint u-mb12-0">只记与 <code>previsit.yaml</code> 不同的键（存
-        <code title="${esc(cfg.overrides_path || "")}">config/${esc(file)}</code>），
-        改回默认值自动消失；保存立即生效，不打断问诊。</p>
-      <div class="pv-rt">${esc(rtLine)}${rt.llm_error ? ` · 上次报错：${esc(rt.llm_error)}` : ""}${rt.translator_error ? ` · 翻译报错：${esc(rt.translator_error)}` : ""}</div>
-      <div class="pv-groups">${pvGroupsHtml(cfg)}</div>
-      <div class="sif-savebar">
-        <span class="sif-save-hint">密钥在「模型」页填一次，这里跟着用。</span>
-        <button class="mini" type="button" data-pv-reset>恢复出厂值</button>
-        <button class="primary-btn" type="button" data-pv-save>保存并生效</button>
-      </div>
-    </div>
-  </section>`;
-}
-
-function pvModelCandidates(cfg, provider) {
-  const provs = ((cfg.catalog || {}).providers) || [];
-  if (!provider) return [];
-  const hit = provs.find((p) => p.name === provider);
-  return (hit && hit.models) || [];
-}
-
-function syncPvModelOptions(provider, root = document) {
-  const box = root.querySelector("#pvModelList");
-  if (!box) return;
-  const list = pvModelCandidates(state.pvCfg || {}, provider);
-  box.innerHTML = list.map((m) => `<option value="${esc(m)}"></option>`).join("");
-  const input = root.querySelector("#pv_model");
-  if (input) input.placeholder = provider ? "留空 = 该后端的默认模型" : "跟随后台默认模型";
-}
-
-function pvFieldHTML(f, changedSet, cfg) {
-  const id = `pv_${f.path.replace(/\./g, "_")}`;
-  const wide = f.type === "textarea";
-  const val = f.value;
-  const isChanged = changedSet.has(f.path);
-  let control = "";
-
-  if (f.type === "bool") {
-    control = `<label class="toggle"><input type="checkbox" id="${id}" data-pv="${esc(f.path)}"
-      ${val ? "checked" : ""}><span class="sw" aria-hidden="true"></span>
-      <span class="toggle-label">${val ? "开启" : "关闭"}</span></label>`;
-  } else if (f.type === "provider") {
-    const provs = ((cfg.catalog || {}).providers) || [];
-    const opts = [`<option value=""${!val ? " selected" : ""}>${esc(f.empty || "跟随默认")}</option>`]
-      .concat(provs.map((p) => `<option value="${esc(p.name)}"${
-        String(val) === String(p.name) ? " selected" : ""}>${esc(p.name)}${
-        p.local ? "（本地）" : ""}${p.ready ? "" : " · 未就绪"}</option>`));
-    control = `<select id="${id}" data-pv="${esc(f.path)}">${opts.join("")}</select>`;
-  } else if (f.type === "model") {
-    control = `<input id="${id}" data-pv="${esc(f.path)}" list="pvModelList"
-      value="${esc(val || "")}" placeholder="留空 = 该后端的默认模型"
-      maxlength="${f.maxlen || 120}"><datalist id="pvModelList"></datalist>`;
-  } else if (f.type === "int" || f.type === "float") {
-    const step = f.step != null ? ` step="${f.step}"` : "";
-    const lo = f.min != null ? ` min="${f.min}"` : "";
-    const hi = f.max != null ? ` max="${f.max}"` : "";
-    control = `<input id="${id}" data-pv="${esc(f.path)}" type="number"${lo}${hi}${step}
-      value="${val != null ? val : ""}">`;
-  } else if (f.type === "textarea") {
-    control = `<textarea id="${id}" data-pv="${esc(f.path)}" rows="${f.rows || 4}"
-      maxlength="${f.maxlen || 4000}">${esc(val || "")}</textarea>`;
-  } else {
-    control = `<input id="${id}" data-pv="${esc(f.path)}" type="text"
-      value="${esc(val || "")}" maxlength="${f.maxlen || 200}">`;
+/* 站点页要显示「回答行为」，而它按知识库存、不随实例下发；2026-11-22 起
+ * 按模块分，所以**两个库都要取**：维医 = kb_id、古籍 = classic_kb_id。
+ * 返回值按 kb_id 索引，一个库一份快照；失败降级成 null，界面显示占位。
+ * 并发取，取不到不拖垮整页。 */
+async function loadSiteKbConfigs(d) {
+  const ids = new Set();
+  for (const i of ((d && d.items) || [])) {
+    const med = Number(i.kb_id) || 0;
+    const cls = Number(i.classic_kb_id) || 0;
+    if (med) ids.add(med);
+    if (cls) ids.add(cls);
   }
-
-  return `<div class="form-row${wide ? " full" : ""}" data-pvf="${esc(f.path)}">
-    <label for="${id}">${esc(f.label)}${isChanged ? '<span class="pv-chg">已改</span>' : ""}</label>
-    ${control}
-    ${f.help ? `<span class="hint">${esc(f.help)}</span>` : ""}
-  </div>`;
-}
-
-function collectPvValues(root = document) {
   const out = {};
-  for (const el of root.querySelectorAll("[data-pv]")) {
-    const path = el.dataset.pv;
-    if (el.type === "checkbox") out[path] = el.checked;
-    else if (el.type === "number") out[path] = el.value === "" ? "" : Number(el.value);
-    else out[path] = el.value;
-  }
+  await Promise.all([...ids].map(async (id) => {
+    try { out[id] = await api(`/api/kb/${id}/config`); }
+    catch { out[id] = null; }
+  }));
   return out;
 }
 
-function paintSites(d, roles, meta, pv) {
+function paintSites(d, roles, meta, pv, kc) {
   const data = d || state.sites;
   if (!data) return;
   state.sites = data;
   state.rolePlan = roles;
   state.modelMeta = meta || [];
   state.pvCfg = pv || null;
+  state.siteKbCfgs = kc || {};
   const items = data.items || [];
   const running = items.filter((i) => i.status === "running").length;
   // 外部托管的站点是**能访问**的，只是不归这个后台管。把它算成"没在跑"，
@@ -7117,16 +7261,13 @@ function paintSites(d, roles, meta, pv) {
   $("viewSite").innerHTML = `<div class="page">
     ${items.length
       ? items.map((i) => siteBlock(i, meta, plans.find((p) => p.name === i.name),
-        (roles && roles.default_provider) || "", pv)).join("")
+        "", pv, state.siteKbCfgs || {})).join("")
       : `<div class="card"><p class="hint" style="margin:6px 0 12px">还没有前台站点。</p></div>`}
-    ${previsitInlineHtml(pv)}
   </div>`;
 
   $("btnNewSite").onclick = () => openSiteEditor(null);
   // datalist 里的模型候选要按当前 provider 填一次，否则下拉是空的。
   const box = $("viewSite");
-  const prov = box.querySelector("#pv_provider");
-  if (prov) syncPvModelOptions(prov.value, box);
 }
 
 /* 切页加速三件事：① 不撕掉上次的卡片（只有从没画过才给骨架）；
@@ -7140,15 +7281,16 @@ async function renderSites() {
     box.innerHTML = `<div class="page"><div class="card">
       <div class="card-head"><h3>正在加载…</h3></div></div></div>`;
   }
-  let d, r, meta, pv;
+  let d, r, meta, pv, kc;
   try {
-    // 角色配置、后端清单、实例列表、预问诊参数互不依赖，一起发。
-    // /api/models 是四者里最慢的那个，不再把它排在最后等。
-    [d, r, meta, pv] = await Promise.all([
-      api("/api/instances"),
+    // 实例列表先取：回答行为七项按知识库存，要用列表里的 kb_id 才能取到
+    // 每个站点主库的参数快照。其余四份并发，取不到各自降级、不拖垮整页。
+    d = await api("/api/instances");
+    [r, meta, pv, kc] = await Promise.all([
       api("/api/model-roles").catch(() => null),
       api("/api/models").then((x) => (x && x.providers) || []).catch(() => []),
       api("/api/previsit/config").catch(() => null),
+      loadSiteKbConfigs(d),
     ]);
   } catch (err) {
     if (seq !== _siteRenderSeq) return;
@@ -7160,7 +7302,7 @@ async function renderSites() {
     return;
   }
   if (seq !== _siteRenderSeq) return;
-  paintSites(d, r, meta, pv);
+  paintSites(d, r, meta, pv, kc);
   bindSiteActions();
   box.dataset.ready = "1";
 }
@@ -7231,11 +7373,6 @@ async function openSiteEditor(cur) {
       suggested = 8801;
     }
   }
-  let copy = {};
-  try {
-    copy = await api(`/api/instances/defaults?lang=${cur ? cur.lang : "ug"}`);
-  } catch { copy = {}; }
-
   const kbOptions = (d.kbs || []).map((k) =>
     `<option value="${k.id}" ${cur && cur.kb_id === k.id ? "selected" : ""
     }>${esc(k.name)}</option>`).join("");
@@ -7283,9 +7420,6 @@ async function openSiteEditor(cur) {
         <select id="sRoleTr">${roleOptions(cur, "translate", d.providers || [])}</select></div>
       <div class="form-row"><label>输出（作答）用哪个模型</label>
         <select id="sRoleGen">${roleOptions(cur, "generate", d.providers || [])}</select></div>
-      <div class="form-row"><label>界面文案</label>
-        <span class="hint">标题、副标题、欢迎语、示例、免责在「提示词配置 · 界面文案」里改${
-          copy && copy.title ? `；当前：${esc(String(copy.title).slice(0, 24))}` : ""}。</span></div>
       <div class="form-row"><label>板块</label>
         <span class="hint">三个板块默认全开，建好后到「模型与参数」→ 板块里改名或关掉。</span></div>
       <div class="form-row"><label class="toggle">

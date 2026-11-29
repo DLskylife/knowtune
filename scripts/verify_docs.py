@@ -146,7 +146,7 @@ def ordered(line: str, *tokens: str) -> bool:
 
 for label, tokens, minimum in [
     ("提示词优先级", ("by_provider", "by_scope", "default", "内置"), 6),
-    ("角色优先级", ("板块级 roles", "站点级 roles", "系统级 roles"), 5),
+    ("角色优先级", ("板块级 roles", "站点级 roles", "没有系统级"), 5),
 ]:
     hits = [
         p.name for p in DOCS
@@ -302,21 +302,160 @@ if cli_smoke.returncode or "serve" not in cli_smoke.stdout:
 # 既守新结构，也守"别把弹窗/页签/跳转摘要行加回来"。
 admin_js = (STATIC / "api" / "static/app.js").read_text(encoding="utf-8")
 for token, why in (
-    ("function siteInlinePanels", "三段内联配置渲染"),
+    ("function siteInlinePanels", "内联配置渲染"),
     ('class="sif-sec"', "内联分区容器"),
     ("function saveSiteInline", "页面内就地保存"),
-    ("data-save-inline", "站点保存按钮"),
-    ("function previsitInlineHtml", "预问诊参数内联渲染"),
-    ("data-pv-save", "预问诊就地保存按钮"),
+    ("function queueSiteSave", "改动即保存的防抖排队"),
+    ('data-save-state', "即时保存状态位"),
+    ('class="et-table"', "入口与模型合并表"),
+    ('<th>入口</th><th>翻译模型</th><th>推理模型</th>', "入口表模型列表头"),
+    ('<th class="et-th-act">提示词</th>', "入口表提示词列表头"),
+    ('class="et-prompt"', "入口行尾的提示词按钮"),
+    ('class="et-keep" hidden', "非模型字段隐藏保活区"),
+    ('class="et-links"', "表下模型自检轻链接条"),
+    ('data-open-prompt="previsit"', "预问诊行提示词入口"),
+    ('data-open-prompt="med"', "维医行提示词入口"),
+    ('data-open-prompt="classic"', "古籍行提示词入口"),
+    ('data-open-global-prompt', "站点默认行的角色提示词入口"),
+    ("pv_role_translate", "预问诊翻译模型位"),
     ('class="sbk-top"', "身份头部"),
+    ('class="sbk-strip', "卡内当前生效条"),
     ("i.ug_capable === false && i.ug_note", "正常态自检不渲染"),
     ("function bindSiteInlineEvents", "内联交互事件委托"),
+    ("const answerPanel", "站点回答行为配置区"),
+    ('abInput(vals, abKeys.refuseScore', "拒答阈值写回模块库"),
+    ('data-ab="${esc(key)}"', "回答参数统一用 data-ab 标记"),
+    ("function loadSiteKbConfigs", "按站点各库加载回答参数"),
+    ('data-abpanel="${panel}"', "回答行为按模块分面板"),
+    ('data-absrc=', "面板自带落点（kb:<id> / pv）"),
+    ('PATCH", `/api/kb/${id}/config`', "回答行为写回该模块的 kb.config_json"),
 ):
     if token not in admin_js:
         errors.append(f"[ui] app.js 缺少站点页内联配置台的{why}：{token}")
-# 三段就是三段：板块 / 模型 / 站点，全部同时可见，不许再切页签。
+# 0.9.108 起站点页三段：入口与模型 / 回答行为 / 运行设置。回答行为属于站点主体，
+# 不能再退回调试对话页；前台网站必须真读主库温度，不能写死 0.35。
+# 0.9.109 视觉重做：全局 ≤1500px 那条隐藏 .field-label 的老规则不能吃掉站点
+# 回答参数的字段名；入口表必须是一行一张入口卡，不能退回撑高行的大表格。
+# 0.9.111 起 01 只留模型列（0.9.115 又加回行尾的提示词按钮，用户明确要求）；
+# 入口开关 / 显示名 / 检索库仍不在表里，值由 .et-keep 隐藏字段保活——后端
+# sections 是整份替换，少一个 sec_*_enabled 就会把关掉的入口回落成全开、
+# 把自定义名字清成空串。
+admin_css = (STATIC / "api/static/style.css").read_text(encoding="utf-8")
+for token, why in (
+    ('.app[data-view="site"] .sif-k b', "行标签（不走 .field-label，1500px 以下不会被藏）"),
+    ('.app[data-view="site"] td.et-name', "入口名单元格"),
+    ('.app[data-view="site"] .et-table tbody tr {', "入口行网格布局"),
+    ('.app[data-view="site"] .sif-save-msg.ok', "即时保存成功态"),
+    ('.et-keep[hidden]', "隐藏保活区不可见"),
+    ('.app[data-view="site"] .et-links', "模型自检与提示词链接条样式"),
+):
+    if token not in admin_css:
+        errors.append(f"[ui] style.css 缺少{why}：{token}")
+# 0.9.114 起站点页回到全站那套：段头复用 .sec-head，内容是一块平铺清单。
+# 表头与表体共用 --s-et-cols 这一组列宽（写两遍就会重演 0.9.111 的对不齐）。
+for token, why in (
+    ("--s-et-cols:", "入口表列宽变量"),
+    ("--s-row:", "站点控件高度变量"),
+    ('.app[data-view="site"] .sif-flat,', "02/03 平铺清单底"),
+    ('.app[data-view="site"] .sif-sec > .sec-head', "段头复用全站 .sec-head"),
+    ('.app[data-view="site"] .et-table td.et-prompt', "入口行尾提示词按钮位"),
+    ('.app[data-view="site"] .ab-tabs', "回答行为分模块页签"),
+    ('.app[data-view="site"] .ab-panel[hidden]', "未选中的模块面板要真的不显示"),
+    ('.app[data-view="site"] .sif-note', "模块面板顶上那句落点说明"),
+    ('.app[data-view="site"] .sif-v .toggle {', "开关在本页只留开关本体（去掉全局那圈控件框）"),
+    ('.app[data-view="site"] .sif-v input::placeholder', "空值占位样式"),
+):
+    if token not in admin_css:
+        errors.append(f"[ui] style.css 缺少{why}：{token}")
+if admin_css.count("grid-template-columns: var(--s-et-cols)") != 2:
+    errors.append("[ui] 入口表表头与表体必须共用 --s-et-cols（各 1 处，共 2 处）")
+# 每行参数都必须带一句说明（0.9.116）：分数阈值在未标定时曾经是空串，
+# 那一行比邻行矮 8px，看着像这块没渲染完。
+for token, why in (
+    ("低于它判为资料不够硬", "分数阈值未标定时的说明"),
+    ('placeholder="跟随默认"', "空值输入框的占位（空框和坏了长得一样）"),
+):
+    if token not in admin_js:
+        errors.append(f"[ui] app.js 缺少{why}：{token}")
+# 自造的那套（左说明栏 / 大字序号 / 入口徽章 / 三张小卡 / 两块分组）不许回来。
+for gone, why in (
+    ("--s-rail:", "左说明栏宽度"),
+    (".sif-n {", "大字段序号"),
+    ('class="et-av"', "入口徽章"),
+    ('class="run-cards"', "运行三卡容器"),
+    ('class="ab-grid"', "回答行为分组面板"),
+    ('class="sif-desc"', "段说明段落"),
+):
+    if gone in admin_css or gone in admin_js:
+        errors.append(f"[ui] 不该再有{why}（站点页要跟其他页同一套）：{gone}")
+for gone, why in (
+    ("250px repeat(3", "旧四列表头列宽"),
+    ("230px repeat(2", "旧硬编码三列列宽"),
+    ('.app[data-view="site"] .scfg-card.run-only .scfg-card-head', "03 段卡内说明头"),
+    ('card("运行", "占哪个端口', "03 段说明被塞进内容卡"),
+):
+    if gone in admin_css or gone in admin_js:
+        errors.append(f"[ui] 不该再有{why}：{gone}")
+# 段说明只在 sif-head 里出现一次：内容区顶上不再压一段引导语。
+if admin_js.count('class="scfg-lead') != 0:
+    errors.append(f"[ui] 站点页不应再有内容区引导语 scfg-lead，实为 {admin_js.count('class=\"scfg-lead')} 条")
+# 段头必须是全站通用的 .sec-head：h3 + hint，不再有这一页独有的标题结构。
+if '<header class="sec-head"><h3>' not in admin_js:
+    errors.append("[ui] 站点页段头应由 section() 统一渲染成 .sec-head（h3 + hint）")
+for token, why in (
+    ('class="sif-flat"', "平铺清单容器"),
+    ('class="sif-row"', "一行设置"),
+    ('class="et-name"', "入口名单元格"),
+):
+    if token not in admin_js:
+        errors.append(f"[ui] app.js 缺少{why}：{token}")
+# 8 个保活字段一个都不能少：kb / classic_kb + 三个板块的 enabled / name。
+for token, why in (
+    ('keep("kb_id", i.kb_id || 0)', "站点主库保活"),
+    ('keep("classic_kb_id", classicCur)', "古籍分库保活"),
+    ('keepChk(`sec_${k}_enabled`', "板块开关保活"),
+    ('keep(`sec_${k}_name`', "板块显示名保活"),
+):
+    if token not in admin_js:
+        errors.append(f"[ui] app.js 缺少{why}：{token}")
 if admin_js.count("${section(") != 3:
     errors.append(f"[ui] 内联分区应为 3 段，实为 {admin_js.count('${section(')} 段")
+# 01 段已瘦身为纯模型配置：这些老控件的字面量不许再回到入口表里。
+for gone, why in (
+    ("入口 / 检索库", "四列表头"),
+    ("et-name-input", "入口显示名输入框"),
+    ("data-sec-card", "入口开关卡片锚点"),
+    ("scfg-badge", "入口显示/隐藏徽标"),
+    ('class="et-kb"', "检索库下拉容器"),
+):
+    if gone in admin_js:
+        errors.append(f"[ui] app.js 的 01 段又退回非模型控件（{why}）：{gone}")
+for gone, why in (
+    ('data-open-prompt="med">维医板块', "提示词挤在表下链接条里"),
+    ('>古籍板块</button>', "提示词挤在表下链接条里"),
+    ("data-save-inline", "站点保存按钮"),
+    ("修改后保存即可生效", "站点旧保存提示"),
+    ("function renderAnswerBar", "对话页回答参数常驻摘要"),
+    ("btnAnswerEdit", "对话页回答参数入口"),
+    ("cfgAnswerSec", "对话页回答参数浮层"),
+):
+    if gone in admin_js or gone in (STATIC / "api/static/index.html").read_text(encoding="utf-8"):
+        errors.append(f"[ui] 后台仍残留已删除的{why}：{gone}")
+site_py = (STATIC / "frontsite/site.py").read_text(encoding="utf-8")
+for token, why in (
+    ("float(kb_cfg.generation.temperature)", "前台两段式草稿读主库温度"),
+    ("temperature=gen_temp", "前台流式回答读主库温度"),
+):
+    if token not in site_py:
+        errors.append(f"[ui] frontsite/site.py 缺少{why}：{token}")
+if "temperature=0.35" in site_py:
+    errors.append("[ui] frontsite/site.py 又把生成温度写死成 0.35，站点配置不会生效")
+for gone, why in (
+    ("function siteLivePanel", "顶部独立当前运行表"),
+    ('class="site-live"', "顶部当前运行表容器"),
+):
+    if gone in admin_js:
+        errors.append(f"[ui] app.js 仍残留已删除的{why}：{gone}")
 for gone, why in (
     ("data-jumptab", "跳转型参数行"),
     ("data-scfg-tab", "弹窗页签按钮"),
@@ -372,6 +511,31 @@ for token, why in (
 # 旧写法：直连只取 running 的实例。回到它就等于让没启动的模型整条消失。
 if 'direct = [v["api"] for v in live.values()' in models_py:
     errors.append("[ui] routes/models.py 的直连列表退回了「只列运行中实例」")
+
+# 本地端点按模型绑端口：选了 A 就必须打到 A 的地址，没启动必须报错。
+# 退回「只读 provider.base_url」= 静默用错模型（llama-server 不校验 model
+# 字段，谁在听就用谁答，响应里的 model 只是把请求里的名字抄回来），
+# 这是 2026-11-27 那个「换了模型没差别」的全部原因。
+locals_py = (STATIC / "localmodels.py").read_text(encoding="utf-8")
+for token, why in (
+    ("def locate(", "按模型定位本地端口的入口"),
+    ('"state": "down"', "未启动的判定"),
+    ("running().get(f\"{provider_name}/{model_id}\")", "按「端点/模型」取运行实例"),
+):
+    if token not in locals_py:
+        errors.append(f"[local] localmodels.py 缺少{why}：{token}")
+llm_py = (STATIC / "generate" / "llm.py").read_text(encoding="utf-8")
+for token, why in (
+    ("def _bind_local(", "按模型校正本地地址"),
+    ("local_mod.locate(", "复用同一份定位判定"),
+    ("没有在运行（端口", "未启动时的明确报错"),
+):
+    if token not in llm_py:
+        errors.append(f"[local] generate/llm.py 缺少{why}：{token}")
+if "local_mod.locate(" not in models_py:
+    errors.append("[local] /v1 网关没按模型校正本地地址，会转发给正在跑的那个")
+if "· 未启动" not in admin_js:
+    errors.append("[local] 站点页本地模型下拉没标「未启动」")
 
 # 切页性能护栏：README 写了「即点即到」，代码不能退回串行重拉 + 撕卡片。
 # 这条不是性能基准测试，只守结构性前提——真要测耗时用浏览器脚本量。
