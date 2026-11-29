@@ -1353,3 +1353,58 @@ body { overflow-x: hidden; }
 @media (max-width: 560px) {
   .wel-text { font-size: 19px; }
 }
+
+/* 暗色：原项目本来就有 prefers-color-scheme: dark 的一套变量，但视觉刷新
+   的浅色 :root 写在文件末尾，会把它覆盖回浅色。这里在最后重新给出暖色暗
+   底的一套，并修正几处写死的浅色值。 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171b18;
+    --side: #141815;
+    --surface: #202722;
+    --surface-2: #262f29;
+    --surface-3: #2d3831;
+    --line: #313b34;
+    --line-soft: #29322c;
+    --ink: #e8ece6;
+    --ink-2: #b4bcb4;
+    --ink-3: #8a938b;
+    --ink-4: #6d766f;
+    --acc: #6fd3a4;
+    --acc-2: #8ee0bb;
+    --acc-soft: rgba(111, 211, 164, .14);
+    --acc-line: rgba(111, 211, 164, .30);
+    --gold: #d9ae66;
+    --gold-soft: rgba(217, 174, 102, .14);
+    --gold-line: rgba(217, 174, 102, .30);
+    --user-bg: #2b2a22;
+    --user-ink: #ece7d8;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .30);
+    --shadow: 0 6px 20px rgba(0, 0, 0, .28), 0 1px 2px rgba(0, 0, 0, .30);
+    --shadow-lg: 0 18px 48px rgba(0, 0, 0, .45), 0 3px 10px rgba(0, 0, 0, .30);
+  }
+  .main {
+    background:
+      radial-gradient(1100px 560px at 82% -12%, rgba(111, 211, 164, .10), transparent 62%),
+      radial-gradient(900px 520px at -8% 108%, rgba(217, 174, 102, .08), transparent 58%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%236fd3a4' stroke-opacity='.035' stroke-width='1'%3E%3Cpath d='M70 8 86 38 116 54 86 70 70 100 54 70 24 54 54 38Z'/%3E%3Cpath d='M70 28 79 48 99 54 79 60 70 80 61 60 41 54 61 48Z'/%3E%3C/g%3E%3C/svg%3E"),
+      var(--bg);
+  }
+  .side { background: linear-gradient(180deg, #191f1b 0%, #141815 100%); }
+  .side-foot { background: linear-gradient(180deg, transparent, rgba(20, 24, 21, .9)); }
+  .msg.user { border-color: #3a3628; }
+  .src-ns .n, .side-browse { color: var(--gold); }
+  .brand-mark { box-shadow: 0 0 0 3px rgba(217, 174, 102, .20), 0 4px 10px rgba(0, 0, 0, .35); }
+  .top { background: color-mix(in srgb, var(--bg) 84%, transparent); }
+  .reader-head { background: linear-gradient(180deg, var(--surface-2), var(--surface)); }
+  .composer { background: linear-gradient(180deg, rgba(23, 27, 24, 0), var(--bg) 42%); }
+}
+
+/* 就诊小结：急症/红旗用一条醒目的横幅，而不是只在一行里变个颜色 */
+.pv-sum-alert {
+  padding: 12px 14px; border-radius: 12px;
+  background: rgba(211, 74, 63, .10);
+  border: 1px solid rgba(211, 74, 63, .28);
+  color: var(--warn); font-size: 13.5px; line-height: 1.8; font-weight: 600;
+}
+.pv-sum-foot { margin-top: 4px; color: var(--ink-3); font-size: 11.5px; line-height: 1.7; }
