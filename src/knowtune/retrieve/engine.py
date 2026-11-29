@@ -28,6 +28,52 @@ from .rerank import Reranker, mmr_select
 SOFT_SCORE_MARGIN = 0.10
 SOFT_MARGIN_FLOOR = 0.015
 
+# 口语说法 → 语料里的规范词。只用于稀疏路（BM25）的查询扩展。
+#
+# 语料里写的是"发热"，用户问的是"发烧"；BM25 是字面匹配，差一个字就是零命中，
+# 而稠密路对短问句本来就不稳（"肚子疼"三个字的语义向量区分度很低）。两边一起
+# 失手，表现就是"库里有这篇、但检索不到"。
+#
+# 只扩 sparse 一路：向量路靠语义，把同义词塞进嵌入会把 512 维的语义中心拉偏。
+# 扩展是确定性的、不调模型——命中不了同义词时也就多几个词，不会引入新的失败面。
+_SYNONYMS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("发烧", "高烧", "低烧", "烧到"), ("发热",)),
+    (("肚子疼", "肚子痛", "肚疼", "小肚子疼"), ("腹痛",)),
+    (("拉肚子", "拉稀"), ("腹泻",)),
+    (("头疼",), ("头痛",)),
+    (("腰疼", "腰酸"), ("腰痛",)),
+    (("关节疼",), ("关节痛",)),
+    (("心口疼", "胸口疼", "胸口痛"), ("胸痛",)),
+    (("喘不上气", "气喘", "气短"), ("呼吸困难",)),
+    (("睡不着", "睡不好"), ("失眠",)),
+    (("皮肤痒", "痒得厉害"), ("瘙痒",)),
+    (("起疹子", "疹子"), ("皮疹",)),
+    (("流鼻涕", "打喷嚏", "鼻塞"), ("鼻炎",)),
+    (("反酸", "烧心"), ("胃食管反流",)),
+    (("大便干", "大便干燥"), ("便秘",)),
+    (("血压高",), ("高血压",)),
+    (("血糖高",), ("糖尿病",)),
+    (("血脂高",), ("血脂异常",)),
+    (("恶心想吐",), ("恶心", "呕吐")),
+)
+
+
+def _expand_query(query: str) -> str:
+    """把口语词补成语料里的规范词，返回要追加到 BM25 查询后面的词。
+
+    只在原句里没有规范词时才补；同一个词不重复追加。
+    """
+    extra: list[str] = []
+    for colloquial, formal in _SYNONYMS:
+        if all(term in query for term in formal):
+            continue
+        if not any(word in query for word in colloquial):
+            continue
+        for term in formal:
+            if term not in query and term not in extra:
+                extra.append(term)
+    return " ".join(extra)
+
 
 def _soft(top: float | None, margin: float | None, rcfg) -> tuple[bool, str | None]:
     """答完之后的置信度评估。返回值直接喂给 RefusalDecision 的两个尾巴字段。"""
@@ -274,8 +320,12 @@ class RetrievalEngine:
                     self.sparse.warmup()
                     timings["segmenter_load_ms"] = int((time.perf_counter() - t_seg) * 1000)
                 t0 = time.perf_counter()
+                # 口语词补规范词（"发烧" → "发热"），只喂给 BM25；
+                # 原来的问句保持不变，日志里仍能看到用户到底问了什么。
+                extra = _expand_query(query)
+                sparse_query = f"{query} {extra}".strip() if extra else query
                 sparse_hits = self.sparse.search(
-                    conn, query, top_k=rcfg.sparse.top_k, kb_id=kb_id, doc_ids=doc_ids,
+                    conn, sparse_query, top_k=rcfg.sparse.top_k, kb_id=kb_id, doc_ids=doc_ids,
                     source_types=f_source, imported_after=f_after, imported_before=f_before,
                 )
                 timings["sparse_ms"] = int((time.perf_counter() - t0) * 1000)
