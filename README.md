@@ -42,7 +42,7 @@ python scripts/setup.py --start
 | 版本 | `0.1.0` | `pyproject.toml`，包名 `knowtune`，入口 `knowtune = knowtune.cli:main` |
 | Python | ≥ 3.11 | `pyproject.toml` 的 `requires-python` |
 | 端口 | 后台管理台 `8013` / 前台问答站 `8800` | 本文与 RUNBOOK 统一口径；`cli.py` 的 `serve` 默认 `--port 8000`，实际部署用 `--port 8013` |
-| 数据 | 3 个知识库（1 个空）、57 篇文档全部 `ready`、984 个 chunk、984 条 512 维向量 | 实测 `data/library.db`，2026-11-29 采集（kb2：26 篇维医指南 + 20 篇现代医学参考 + 2 篇说明；kb3：9 篇《回回药方》残卷与维医经典参考） |
+| 数据 | 3 个知识库（1 个空）、92 篇文档全部 `ready`、1711 个 chunk、1711 条 512 维向量 | 实测 `data/library.db`，2026-11-29 采集（kb2：26 篇维医指南 + 48 篇现代医学参考 + 2 篇说明；kb3：4 卷《回回药方》+ 5 篇参考 + 3 卷《饮膳正要》+ 4 卷《瑞竹堂经验方》） |
 | 许可 | MIT | `LICENSE` + `pyproject.toml` |
 
 事实卡里的端口、库数、文档数都是当前跑起来的服务的实测值，不是设计目标。换一台机器、换一批语料，这些数字会变。

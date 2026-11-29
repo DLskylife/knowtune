@@ -257,7 +257,7 @@ curl -s -N -X POST http://127.0.0.1:8800/api/ask \
 
 通过标准：`warmup.state=ready`；库里有 `ready` 文档；`/api/info` 文档数不为 0；答案带 `[n]` 且能点开原文；检索日志里没有 `degraded=rerank_model_missing`（精排模型路径对了）；三个板块切换后标题与内容各自变化。
 
-注意口径：前台 `/api/info` 报 `docs=57 / chunks=984`，与后台全局一致（本部署只有 kb2 维医、kb3 古籍两个内容库）。若以后加了不绑定站点的库，两个数才会分叉，届时先看 `/api/info` 的 `corpora` 绑定关系再判断。
+注意口径：前台 `/api/info` 报 `docs=92 / chunks=1711`，与后台全局一致（本部署只有 kb2 维医、kb3 古籍两个内容库）。若以后加了不绑定站点的库，两个数才会分叉，届时先看 `/api/info` 的 `corpora` 绑定关系再判断。
 
 ### 状态栏四个容易看错的口径（2026-11-07 实测）
 
