@@ -22,9 +22,19 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.74";
+window.SITE_BUILD = "1.7.76";
 
-const $ = (id) => document.getElementById(id);
+/* 绝大多数调用传的是 id（"readerBody"），但阅读器要按 data-seq 找节点，
+   传的是选择器串。只吃 getElementById 的话，带空格的串永远返回 null——
+   而且是**静默**的：`if (!el) return` 一挡，按钮点了毫无反应；rdStep 里
+   同样的写法让"窗内翻段"退化成每次整窗重取（能跑，但白请求）。
+   所以：先去井号当 id 找，落空再按选择器找。 */
+const $ = (sel) => {
+  const s = String(sel || "");
+  if (!s) return null;
+  const byId = document.getElementById(s.charAt(0) === "#" ? s.slice(1) : s);
+  return byId || document.querySelector(s);
+};
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -81,6 +91,12 @@ const T = {
     readerPrev: "ئالدىنقى ئابزاس",
     readerNext: "كېيىنكى ئابزاس",
     readerTr: "تەرجىمە",
+    // 译文要等小牛返回（限流 5 次/秒，冷文本 2~5 秒）。按钮自己说清楚在干嘛，
+    // 不然一个变灰的"تەرجىمە"跟坏了没区别。
+    trBusy: "تەرجىمە قىلىنىۋاتىدۇ…",
+    trFail: "تەرجىمە مەغلۇب بولدى، قايتا",
+    // 气泡占位：后面会跟三个跳动的点，所以这里不要再带省略号。
+    trPending: "تەرجىمە قىلىنىۋاتىدۇ",
     readerOrig: "ئەسلى تېكىست",
     readerLoading: "يۈكلەش…",
     readerDocs: "بىبلىئوگرافىيە",
@@ -213,6 +229,11 @@ const T = {
     readerPrev: "上一段",
     readerNext: "下一段",
     readerTr: "译文",
+    // 译文要等小牛返回（限流 5 次/秒，冷文本 2~5 秒）。按钮自己说清楚在干嘛，
+    // 不然一个变灰的"译文"跟坏了没区别。
+    trBusy: "翻译中…",
+    trFail: "翻译失败，重试",
+    trPending: "翻译中",
     readerOrig: "原文",
     readerLoading: "加载中…",
     readerDocs: "书目",
@@ -323,6 +344,9 @@ const T = {
     readerPrev: "Previous",
     readerNext: "Next",
     readerTr: "Translation",
+    trBusy: "Translating…",
+    trFail: "Retry translation",
+    trPending: "Translating",
     readerOrig: "Original",
     readerLoading: "Loading…",
     readerDocs: "Contents",
@@ -584,6 +608,9 @@ function openChat(id) {
   renderChat();
   renderSessions();
   closeSide();
+  // 维语界面下打开一份老会话：它可能压根没有维语版，正文会停在"翻译中"。
+  // 这里立即补译一次（命中服务端缓存就是毫秒级），否则只能等 75 秒超时。
+  if (uiLang === "ug") ensureLegacyTranslation();
 }
 
 /* 1.7.3：会话历史可以删。
@@ -1069,17 +1096,20 @@ function rdFlow(text) {
   return out;
 }
 
-function rdChunkHtml(c) {
-  const lines = rdFlow(c.text);
-  // 行级标标题，不是段级：OCR 常把「第 0 章 / 目录 / 原文 / 书名」全塞进
-  // 同一个 chunk，按段判断永远是"长段"。短、不带句读的行单独加重。
-  const html = lines.map((s) => {
+/* 一段正文的排版结果：短行单独成行并加重，长行接回上一行，行间用 <br>。
+   切回原文时必须走这里重建，而不能 textContent = 原始文本 —— 原始文本里的
+   \n 配上 .rd-p 已经不再是 pre-wrap，塞回去就成了一坨没有版式的字。 */
+function rdBodyHtml(text) {
+  return rdFlow(text).map((s) => {
     const plain = s.replace(/\s+/g, "");
     const head = plain.length < 24 && !/[。，；！？、）)」』】]/.test(plain);
     return head ? `<b class="rd-k">${esc(s)}</b>` : esc(s);
   }).join("<br>");
+}
+
+function rdChunkHtml(c) {
   return `<section class="rd-c" data-seq="${c.seq}" data-cid="${c.id}">`
-    + `<p class="rd-p">${html}</p></section>`;
+    + `<p class="rd-p">${rdBodyHtml(c.text)}</p></section>`;
 }
 
 /* 正文末尾那块「继续往下读」：把剩余段数写出来，用户才知道值不值得往下翻。
@@ -1106,7 +1136,11 @@ function rdRelabel() {
   if (!box || box.hidden) return;
   $("readerPrev").textContent = t.readerPrev;
   $("readerNext").textContent = t.readerNext;
-  $("readerTr").textContent = t.readerTr;
+  // 按钮文案跟着"当前这段看的是原文还是译文"走，不能一律写回「译文」：
+  // 正看着译文时写「译文」，用户点一下等于又译一遍。
+  const curP = readerCur
+    ? $(`#readerBody .rd-c[data-seq="${readerCur.seq}"] .rd-p`) : null;
+  readerTrState(curP && curP.dataset.tr === "1" ? "on" : "idle");
   if (readerCur) $("readerPos").textContent = rdPosText(readerCur.seq);
   const tail = $("readerBody").querySelector(".rd-tail, .rd-end");
   if (tail) tail.outerHTML = rdTailHtml();
@@ -1173,8 +1207,13 @@ function rdSyncNow() {
   if (readerCur && readerCur.seq === seq) return;
   const p = cur.querySelector(".rd-p");
   readerCur = {
-    id: Number(cur.dataset.cid), seq, text: p ? p.textContent : "",
+    id: Number(cur.dataset.cid), seq,
+    // 这一段正显示译文时 textContent 是译文，原文在 dataset.orig 里。
+    text: p ? (p.dataset.orig || p.textContent) : "",
   };
+  // 滚到别的段，译文按钮要跟着这一段的实际状态走，否则上一段的「原文」
+  // 会留在按钮上，点一下把这一段当"退回原文"处理。
+  readerTrState(p && p.dataset.tr === "1" ? "on" : "idle");
   $("readerPos").textContent = rdPosText(seq);
   rdSetBar(seq);
   rdSavePos();
@@ -1188,7 +1227,7 @@ async function openBook(docId, seq, hitCid) {
   readerShow(true);
   $("readerBody").innerHTML = `<p class="rd-load">${esc(t.readerLoading || "…")}</p>`;
   $("readerTr").hidden = uiLang !== "ug";
-  $("readerTr").textContent = t.readerTr;
+  readerTrState("idle");
   $("readerPrev").textContent = t.readerPrev;
   $("readerNext").textContent = t.readerNext;
   $("readerPrev").disabled = false;
@@ -1270,8 +1309,12 @@ function openSingle(d) {
     d.page_no ? t.readerPage(d.page_no) : ""].filter(Boolean).join(" · ");
   body.textContent = d.text || "";
   body.dir = "auto";            // 同上：中文原文不跟着维语界面走 RTL
+  // 上一段留下的译文标记必须清掉：body 是同一个节点，不清的话点「译文」
+  // 会走"退回原文"分支，把上一段的原文盖到这一段上。
+  delete body.dataset.tr;
+  delete body.dataset.orig;
   $("readerTr").hidden = uiLang !== "ug";
-  $("readerTr").textContent = t.readerTr;
+  readerTrState("idle");
   $("readerPrev").textContent = t.readerPrev;
   $("readerNext").textContent = t.readerNext;
   $("readerPrev").disabled = !d.prev;
@@ -1324,71 +1367,76 @@ function rdStep(dir) {
   }
 }
 
+/* 译文按钮的任何一次点击都要当场给出反应。
+
+   译文不是本地渲染，要经小牛中转（QPS 5，冷文本 2~5 秒）。以前这里只是
+   disabled + opacity .4，按钮还是写着「译文」——在用户眼里就是"点了没反应"，
+   于是再点三次。失败更糟：`if (!tr) return` 直接吞掉，按钮恢复原样，
+   用户根本不知道是真的失败了还是自己没点到。
+
+   所以按钮自己报三态：译文 → 翻译中…（转圈、锁定）→ 原文 / 翻译失败，重试。
+   失败态仍可点，点一下就是重试。 */
+function readerTrState(mode) {            // "idle" | "busy" | "fail" | "on"
+  const b = $("readerTr");
+  if (!b) return;
+  b.classList.toggle("is-busy", mode === "busy");
+  b.classList.toggle("is-fail", mode === "fail");
+  b.disabled = mode === "busy";
+  b.textContent = mode === "busy" ? t.trBusy
+    : mode === "fail" ? t.trFail
+      : mode === "on" ? t.readerOrig
+        : t.readerTr;
+}
+
+async function readerAskTr(text) {
+  const r = await fetch("/api/answer/localize", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ texts: [text] }),
+  });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const d = await r.json();
+  return (d.translations || [""])[0] || "";
+}
+
 async function readerToggleTr() {
   if (!readerCur) return;
-  if (readerMode === "book") {
-    // 整窗翻译没有意义（一次 30 段），只译正在看的那一段。
-    const el = $(`#readerBody .rd-c[data-seq="${readerCur.seq}"] .rd-p`);
-    if (!el) return;
-    if (el.dataset.tr === "1") {
-      el.textContent = readerCur.text;
-      el.dataset.tr = "0";
-      $("readerTr").textContent = t.readerTr;
-      return;
-    }
-    let tr = readerTrCache.get(readerCur.id);
-    if (!tr) {
-      $("readerTr").disabled = true;
-      try {
-        const r = await fetch("/api/answer/localize", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ texts: [readerCur.text] }),
-        });
-        const d = await r.json();
-        tr = (d.translations || [""])[0] || "";
-        if (tr) readerTrCache.set(readerCur.id, tr);
-      } catch (err) {
-        console.warn("[reader] translate", err);
-      } finally {
-        $("readerTr").disabled = false;
-      }
-    }
-    if (!tr) return;
-    el.textContent = tr;
-    el.dataset.tr = "1";
-    $("readerTr").textContent = t.readerOrig;
+  const book = readerMode === "book";
+  // 整窗翻译没有意义（一次 30 段），书模式只译正在看的那一段。
+  const el = book
+    ? $(`#readerBody .rd-c[data-seq="${readerCur.seq}"] .rd-p`)
+    : $("readerBody");
+  if (!el) return;
+
+  if (el.dataset.tr === "1") {          // 正在看译文 → 退回原文
+    // 书模式的原文是行级重排后的 <br> 结构，不能拿 raw text 塞回去。
+    const orig = el.dataset.orig || readerCur.text || "";
+    if (book) el.innerHTML = rdBodyHtml(orig);
+    else el.textContent = orig;
+    el.dataset.tr = "0";
+    delete el.dataset.orig;
+    readerTrState("idle");
     return;
   }
-  const body = $("readerBody");
-  if (body.dataset.tr === "1") {
-    body.textContent = readerCur.text || "";
-    body.dataset.tr = "0";
-    $("readerTr").textContent = t.readerTr;
-    return;
-  }
+
   let tr = readerTrCache.get(readerCur.id);
   if (!tr) {
-    $("readerTr").disabled = true;
+    readerTrState("busy");
     try {
-      const r = await fetch("/api/answer/localize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ texts: [readerCur.text] }),
-      });
-      const d = await r.json();
-      tr = (d.translations || [""])[0] || "";
+      tr = await readerAskTr(readerCur.text || "");
       if (tr) readerTrCache.set(readerCur.id, tr);
     } catch (err) {
       console.warn("[reader] translate", err);
-    } finally {
-      $("readerTr").disabled = false;
     }
+    if (!tr) { readerTrState("fail"); return; }
   }
-  if (!tr) return;
-  body.textContent = tr;
-  body.dataset.tr = "1";
-  $("readerTr").textContent = t.readerOrig;
+  // 原文先备份：切到译文后 textContent 已经是译文，滚动同步会拿它当
+  // readerCur.text，再点一次「原文」就把译文原样塞回去了。
+  if (!el.dataset.orig) el.dataset.orig = readerCur.text || "";
+  if (book) el.innerHTML = esc(tr).replace(/\r?\n/g, "<br>");
+  else el.textContent = tr;
+  el.dataset.tr = "1";
+  readerTrState("on");
 }
 
 if ($("readerClose")) {
@@ -1974,6 +2022,25 @@ async function ensureCitPreview(det, rec) {
      bot.dataset.draft —— 中文原稿（只有两段式回答才有）
    以前是"切换时把当前 innerHTML 快照一份，再塞原稿"，只要流还没结束，
    后续 delta 就会把原稿冲掉——用户点了按钮却看到内容还在滚维语，等于没切。 */
+/* 译文的兜底闹钟。
+
+   维语界面下，没译文就摆"翻译中"是对的；但后端整轮翻译的 deadline 是
+   60 秒，万一它也翻不出来，气泡就会永远停在"翻译中"——那比显示中文更糟，
+   用户连内容都看不到。所以给到 75 秒，到点仍没有维语版本就退回原文，
+   并在 paintAnswer 里补上 .alt（中文字体）。 */
+function armTrTimeout(bot) {
+  if (bot._trTimer) { clearTimeout(bot._trTimer); bot._trTimer = 0; }
+  delete bot.dataset.trTimeout;
+  if (uiLang !== "ug" || bot.dataset.ug) return;
+  bot._trTimer = setTimeout(() => {
+    bot._trTimer = 0;
+    if (bot.dataset.ug || uiLang !== "ug") return;
+    bot.dataset.trTimeout = "1";
+    const el = bot.querySelector(".answer");
+    if (el) paintAnswer(bot, el);
+  }, 75000);
+}
+
 function paintAnswer(bot, el) {
   const draft = bot.dataset.draft || "";
   const main = bot.dataset.main || "";
@@ -1984,8 +2051,25 @@ function paintAnswer(bot, el) {
   // 都不给，中文侧整个坏掉。这里按界面语言挑，而不是按有没有 draft 挑。
   const zhUI = uiLang !== "ug";
   const zhText = draft || main;
+  // 维语界面要的是维语。这条还没拿到译文就拿中文顶上，用户分不清是
+  // "还没译完"还是"切语言根本没生效"——这正是要修的那一眼。改成摆一个
+  // 翻译中占位，译文一到（localized 事件 / 老会话补译）自然重画成正文。
+  // 两个例外：① 正在流式生成，正文一段段出来，藏起来等于把过程也藏了；
+  //          ② 等超时了仍没译出（dataset.trTimeout），退回原文并挂语言标记，
+  //             宁可让他看懂中文，也不要永远转圈。
+  const live = el.classList.contains("streaming");
+  const timedOut = bot.dataset.trTimeout === "1" && !ug;
+  if (!zhUI && !ug && !live && !timedOut) {
+    el.classList.remove("alt");
+    el.classList.add("pending");
+    el.innerHTML = `<span class="tr-pending">${esc(t.trPending || "")}`
+      + `<i></i><i></i><i></i></span>`;
+    return;
+  }
+  el.classList.remove("pending");
   const text = zhUI ? (zhText || ug) : (ug || main || draft);
-  el.classList.toggle("alt", zhUI && !!zhText);
+  // 超时回退时正文是中文，得用中文字体（.alt），否则拿维语字族渲染汉字。
+  el.classList.toggle("alt", (zhUI || timedOut) && !!zhText);
   el.innerHTML = renderRich(text);
   bindCites(el);
   // 证据徽标也是文案，跟着一起换
@@ -2028,6 +2112,7 @@ function decorateBot(bot, el, rec) {
     badge.textContent = (t.ev && t.ev[rec.ev]) || rec.ev;
     host.insertBefore(badge, el);
   }
+  armTrTimeout(bot);
   paintAnswer(bot, el);
 
   const srcs = sourcesBar(rec.cit || [], rec);
@@ -3220,6 +3305,13 @@ async function ensureLegacyTranslation() {
     });
   }));
   if (!texts.length) { legacyDone.add(key); return; }
+  // 补译要经小牛（限流 5 次/秒），几十条就是好几秒。切了语言却一直还是中文，
+  // 用户只会认为"切换没生效"，于是反复点。这里明说正在译——和预问诊
+  // pvLocalize 用同一行提示，全站只有一种"翻译中"的说法。
+  // 正在生成时不抢 status：那一行正显示 drafting / translating。
+  const quiet = busy;
+  const busyText = t.translating;
+  if (!quiet) { $("status").hidden = false; $("status").textContent = busyText; }
   try {
     const res = await fetch('/api/answer/localize', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3235,7 +3327,21 @@ async function ensureLegacyTranslation() {
     if (uiLang === 'ug') repaintAll();
     legacyDone.add(key);
   } catch (e) {
+    // 失败不能静默：用户看到的仍是一片中文，以为是切语言失败。明确说一句，
+    // 2.6 秒后自己收掉（15 秒后再切回来会自动重试）。
     legacyFailAt[key] = Date.now();
+    if (!quiet) {
+      const failText = t.trFail;
+      $("status").hidden = false;
+      $("status").textContent = failText;
+      setTimeout(() => {
+        // 只关自己写的那行，别把别人正在显示的生成状态一起关掉。
+        if ($("status").textContent === failText) $("status").hidden = true;
+      }, 2600);
+    }
+  } finally {
+    // 成功路径收掉"正在译"；失败路径上面已经把文案换掉，这里不会误关。
+    if (!quiet && $("status").textContent === busyText) $("status").hidden = true;
   }
 }
 
@@ -3262,6 +3368,7 @@ function repaintBots() {
     }
     const el = bot.querySelector(".answer");
     if (el && !el.classList.contains("err")) {
+      armTrTimeout(bot);       // 先清旧闹钟/旧超时标记，再按当前状态重画
       paintAnswer(bot, el);
       relabelBot(bot);
     }

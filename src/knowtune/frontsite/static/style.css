@@ -520,6 +520,28 @@ body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
 /* 切到中文草稿时的"另一套排版"：换中文字体 */
 .answer.alt { font-family: var(--zh); line-height: 1.8; }
 
+/* 维语界面下这条正文还没译文：不拿中文顶上，摆一个"翻译中"。
+   三个点依次亮——静态省略号看着像卡住了，会动的才像在干活。
+   direction: rtl 是为了让点在视觉上跟着文字走：这是 RTL 文本，flex 主轴
+   不跟着反转的话，点会跑到字的右边，读起来像"点 翻译中"。 */
+.answer.pending { color: var(--ink-3); }
+.tr-pending {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 15px; color: var(--ink-2); line-height: 1.9;
+  direction: rtl; unicode-bidi: isolate;
+}
+.tr-pending i {
+  width: 5px; height: 5px; border-radius: 50%; background: currentColor;
+  opacity: .22; animation: tr-dot 1.15s ease-in-out infinite;
+  flex: none;
+}
+.tr-pending i:nth-child(2) { animation-delay: .17s; }
+.tr-pending i:nth-child(3) { animation-delay: .34s; }
+@keyframes tr-dot {
+  0%, 62%, 100% { opacity: .22; transform: translateY(0); }
+  28% { opacity: 1; transform: translateY(-2px); }
+}
+
 /* ── 答案排版（1.7.43）──
    目标是"扫一眼就能分出结论 / 分节 / 要点 / 提醒"，而不是一整片等重的字。
    层级只靠字号、字重、间距三件事，不加边框和底色——医学答案里多一块底色，
@@ -994,6 +1016,25 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
   font-size: 12px; cursor: pointer; white-space: nowrap; }
 .reader-btn:hover { border-color: var(--acc-line); color: var(--acc-2); }
 .reader-btn:disabled { opacity: .4; cursor: default; }
+
+/* 译文键三态共用一颗按钮：译文 / 翻译中…（转圈）/ 翻译失败，重试。
+   - 宽度锁死，文案一换不把旁边的书目下拉挤走；
+   - 翻译中不套 :disabled 的 .4 透明度——正在干活不该看着像坏了；
+   - 失败用警示色，并且仍然可点：点一下就是重试。 */
+#readerTr { min-width: 78px; display: inline-flex; align-items: center;
+  justify-content: center; gap: 6px; }
+#readerTr[hidden] { display: none; }
+#readerTr.is-busy { opacity: .82; }
+#readerTr.is-busy::before {
+  content: ""; width: 10px; height: 10px; flex: none; border-radius: 50%;
+  border: 1.5px solid currentColor; border-top-color: transparent;
+  animation: rd-spin .7s linear infinite;
+}
+#readerTr.is-fail { border-color: var(--warn); color: var(--warn); }
+#readerTr.is-fail:hover {
+  border-color: var(--warn); color: var(--warn); background: var(--warn-soft);
+}
+@keyframes rd-spin { to { transform: rotate(360deg); } }
 .reader-x { width: 30px; height: 30px; border: 0; border-radius: 8px;
   background: transparent; color: var(--ink-3); font-size: 20px; line-height: 1;
   cursor: pointer; }
