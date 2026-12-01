@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ئۇيغۇر تېبابىتى بىلىم سوئال-جاۋاب سىستېمىسى</title>
-<link rel="stylesheet" href="/style.css?v=1.7.73">
+<link rel="stylesheet" href="/style.css?v=1.7.74">
 <link rel="icon" href="data:,">
 <script>
   /*
@@ -16,7 +16,7 @@
    * 版本」，不是「刷过一次」——早先写死 "1"，第一次升级刷过之后，后面
    * 每次升级都被这枚标记挡住，浏览器一直跑旧 JS，界面修了也看不见。
    */
-  window.SITE_REQ_BUILD = "1.7.73";
+  window.SITE_REQ_BUILD = "1.7.74";
   addEventListener("load", function () {
     if (window.SITE_BUILD === window.SITE_REQ_BUILD) return;
     const key = "knowtune.site.reloaded";
@@ -190,7 +190,9 @@
   </div>
 </div>
 <!-- 原文阅读器：引用溯源与古籍浏览共用一块面板。
-     阅读时只看原文；维语界面下再点「译文」才请求翻译，翻一次进缓存。 -->
+     阅读时只看原文；维语界面下再点「译文」才请求翻译，翻一次进缓存。
+     古籍走「整本按窗连载」：一窗 30 段连续渲染，滚到底续下一窗，
+     不再是"一段一弹窗、翻页要按上千次"。维医库的引用仍走单段模式。 -->
 <div class="reader" id="reader" hidden>
   <div class="reader-mask" data-reader-close></div>
   <section class="reader-panel" role="dialog" aria-modal="true" aria-labelledby="readerTitle">
@@ -205,6 +207,9 @@
         <button class="reader-x" id="readerClose" type="button" aria-label="close">×</button>
       </div>
     </header>
+    <!-- 读到哪儿了：细条比文字先被看见。整本 201 段的时候，光靠「第 37 段」
+         判断不了还剩多少。 -->
+    <div class="reader-bar" id="readerBar" hidden><i id="readerBarFill"></i></div>
     <div class="reader-body" id="readerBody" dir="auto"></div>
     <footer class="reader-foot">
       <button class="reader-btn" id="readerPrev" type="button"></button>
@@ -255,6 +260,6 @@
     </footer>
   </section>
 </div>
-<script src="/app.js?v=1.7.73"></script>
+<script src="/app.js?v=1.7.74"></script>
 </body>
 </html>

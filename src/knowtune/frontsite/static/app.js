@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.73";
+window.SITE_BUILD = "1.7.74";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -85,6 +85,10 @@ const T = {
     readerLoading: "يۈكلەش…",
     readerDocs: "بىبلىئوگرافىيە",
     readerPage: (n) => `${n}-بەت`,
+    readerAt: (n, total) => `${n} / ${total}-ئابزاس`,
+    readerSub: (total) => `جەمئىي ${total} ئابزاس`,
+    readerMore: (left) => `داۋاملىق ئوقۇش (يەنە ${left} ئابزاس)`,
+    readerEnd: "ئاخىرىغا يەتتىڭىز.",
     // 预问诊就诊小结
     pvSumBtn: "داۋالاشنىڭ خۇلاسىسى",
     pvSumTitle: "داۋالاشنىڭ خۇلاسىسى",
@@ -213,6 +217,10 @@ const T = {
     readerLoading: "加载中…",
     readerDocs: "书目",
     readerPage: (n) => `第 ${n} 页`,
+    readerAt: (n, total) => `第 ${n} / ${total} 段`,
+    readerSub: (total) => `共 ${total} 段`,
+    readerMore: (left) => `继续往下读（还有 ${left} 段）`,
+    readerEnd: "已经读到末尾。",
     // 预问诊就诊小结
     pvSumBtn: "就诊小结",
     pvSumTitle: "就诊小结",
@@ -319,6 +327,10 @@ const T = {
     readerLoading: "Loading…",
     readerDocs: "Contents",
     readerPage: (n) => `p.${n}`,
+    readerAt: (n, total) => `${n} / ${total}`,
+    readerSub: (total) => `${total} passages`,
+    readerMore: (left) => `Keep reading (${left} left)`,
+    readerEnd: "End of the text.",
     // Previsit visit summary
     pvSumBtn: "Visit summary",
     pvSumTitle: "Visit summary",
@@ -956,21 +968,54 @@ $("btnSend").onclick = () => (busy ? stop() : send());
 /* --------------------------------------------------------- 原文阅读器
 
    两处入口共用一块面板：
-   1) 点引用条目 → 定位到被引用的那一段（引用里带 chunk_id，直接按 id 取）；
-   2) 古籍板块左侧「浏览古籍」→ 从书目第一段开始，可上下段翻。
+   1) 点引用条目 → 定位到被引用的那一段；
+   2) 古籍板块左侧「浏览古籍」→ 接着上次读的地方，从整本正文读起。
 
-   为什么按段取而不是整篇：一篇古籍几百段，整篇塞进前端既慢又没法定位；
-   /api/cite 只回一段 + 前后邻段 id，翻页就是再取一次。 */
+   古籍按「整本连载」取：一次 30 段连续渲染，滚到底续下一窗。原来是
+   「一段一取」（`/api/cite`），1120 段的库要点上千次「下一段」，一屏只有
+   几行字——这不是阅读，这是校对。也不整本一次取回：整本 JSON 475~912 KB
+   （OCR 文本里塞满空格），手机端光下载就要几秒，只为了读第 3 页。
+   维医库的引用仍走单段模式：那儿只需要看被引用的那一句，外加前后邻段。 */
 
-let readerCur = null;           // 当前片段
-let readerDocs = null;          // 古籍书目（懒加载一次）
+let readerCur = null;            // 定位中的那段（译文按钮、位置显示都看它）
+let readerDocs = null;           // 古籍书目（懒加载一次）
+let readerBook = null;           // { id, title, total, loadedTo, loading }
+let readerMode = "";             // "book" | "single"
 const readerTrCache = new Map(); // 片段 id → 译文
+const RD_WIN = 30;               // 一窗多少段
+const RD_POS_KEY = "kw.rd.pos";  // 每本书读到第几段
 
 function readerShow(on) {
   const box = $("reader");
   if (!box) return;
   box.hidden = !on;
   document.body.classList.toggle("reader-open", on);
+  if (!on) rdSavePos();
+}
+
+function rdPosMap() {
+  try {
+    const m = JSON.parse(localStorage.getItem(RD_POS_KEY) || "{}");
+    return m && typeof m === "object" ? m : {};
+  } catch (err) {
+    return {};                  // 隐私模式下 localStorage 会直接抛
+  }
+}
+
+function rdSavedPos(docId) {
+  return Number(rdPosMap()[String(docId)] || 0) || 0;
+}
+
+function rdSavePos() {
+  if (readerMode !== "book" || !readerBook || !readerCur) return;
+  try {
+    const m = rdPosMap();
+    m[String(readerBook.id)] = Number(readerCur.seq) || 0;
+    const keys = Object.keys(m);
+    // 只留最近 12 本，别让这个键无限长下去
+    while (keys.length > 12) delete m[keys.shift()];
+    localStorage.setItem(RD_POS_KEY, JSON.stringify(m));
+  } catch (err) { /* 写不进去就算了，位置记忆不是主功能 */ }
 }
 
 async function loadReaderDocs() {
@@ -992,42 +1037,264 @@ async function loadReaderDocs() {
   return readerDocs;
 }
 
-async function openReader(chunkId) {
-  if (!chunkId) return;
+/* 一窗：/api/classic/doc/<id>?start=<seq>&count=30。start 是 seq，不是下标。 */
+async function rdWindow(docId, start) {
+  const r = await fetch(
+    `/api/classic/doc/${docId}?start=${Math.max(0, Number(start) || 0)}&count=${RD_WIN}`,
+    { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+/* 段内换行怎么处理：这批古籍是从排印本 OCR 来的，chunk 里的 \n 有两种——
+   PDF 按行宽截断的"版式换行"，和真正的标题行（`第 1 章`、`目录`、书名）。
+   一律保留，读起来是"一短行一段"的诗集排版；一律合并，标题又会被揉进正文
+   变成"《伤寒杂病论》中医·共 30 章节…"这一坨。
+   所以按行长短分：去空格后不到 20 字的当版式行，各占一行；够长的当正文，
+   相邻的接回去。凑不出完美的分法，但比两个极端都强。 */
+function rdFlow(text) {
+  const out = [];
+  String(text || "").replace(/\r/g, "").split("\n").forEach((line) => {
+    const s = line.trim();
+    if (!s) return;
+    // 「》- 古籍典藏」这种行是上一段被切断后掉下来的右书名号残尾，留着只会
+    // 让人以为书还没开始。行首是收尾符号且内容很短的，直接丢掉。
+    if (/^[》」』】）)]/.test(s) && s.replace(/\s+/g, "").length < 12) return;
+    const short = s.replace(/\s+/g, "").length < 20;
+    const prev = out.length ? out[out.length - 1] : "";
+    const prevLong = prev && prev.replace(/\s+/g, "").length >= 20;
+    if (!short && prevLong) out[out.length - 1] = prev + s;
+    else out.push(s);
+  });
+  return out;
+}
+
+function rdChunkHtml(c) {
+  const lines = rdFlow(c.text);
+  // 行级标标题，不是段级：OCR 常把「第 0 章 / 目录 / 原文 / 书名」全塞进
+  // 同一个 chunk，按段判断永远是"长段"。短、不带句读的行单独加重。
+  const html = lines.map((s) => {
+    const plain = s.replace(/\s+/g, "");
+    const head = plain.length < 24 && !/[。，；！？、）)」』】]/.test(plain);
+    return head ? `<b class="rd-k">${esc(s)}</b>` : esc(s);
+  }).join("<br>");
+  return `<section class="rd-c" data-seq="${c.seq}" data-cid="${c.id}">`
+    + `<p class="rd-p">${html}</p></section>`;
+}
+
+/* 正文末尾那块「继续往下读」：把剩余段数写出来，用户才知道值不值得往下翻。
+   直接由 rdRenderWindow 重画末尾，比留一个常驻按钮再切换显隐省事。 */
+function rdTailHtml() {
+  if (readerMode !== "book" || !readerBook) return "";
+  const left = readerBook.total - (readerBook.loadedTo + 1);
+  if (left <= 0) {
+    return `<p class="rd-end">${esc(t.readerEnd || "")}</p>`;
+  }
+  const label = t.readerMore ? t.readerMore(left) : `继续往下读（还有 ${left} 段）`;
+  return `<div class="rd-tail"><button class="reader-btn rd-more" type="button"`
+    + ` data-rd-more="1">${esc(label)}</button></div>`;
+}
+
+function rdPaint(chunks) {
+  $("readerBody").innerHTML = chunks.map(rdChunkHtml).join("") + rdTailHtml();
+}
+
+/* 切语言时阅读器可能正开着：位置文案、翻段按钮、续读按钮都是按当时的语言
+   拼成的字符串，不会自己变。正文不动——古汉语不跟着界面翻译。 */
+function rdRelabel() {
+  const box = $("reader");
+  if (!box || box.hidden) return;
+  $("readerPrev").textContent = t.readerPrev;
+  $("readerNext").textContent = t.readerNext;
+  $("readerTr").textContent = t.readerTr;
+  if (readerCur) $("readerPos").textContent = rdPosText(readerCur.seq);
+  const tail = $("readerBody").querySelector(".rd-tail, .rd-end");
+  if (tail) tail.outerHTML = rdTailHtml();
+}
+
+function rdSetBar(seq) {
+  const bar = $("readerBar");
+  const fill = $("readerBarFill");
+  if (!bar || !fill) return;
+  const on = readerMode === "book" && readerBook && readerBook.total > 0;
+  bar.hidden = !on;
+  if (!on) return;
+  const pct = Math.min(100, ((Number(seq) + 1) / readerBook.total) * 100);
+  fill.style.width = pct.toFixed(2) + "%";
+}
+
+function rdPosText(seq) {
+  const n = Number(seq) + 1;
+  if (readerMode === "book" && readerBook) {
+    return t.readerAt ? t.readerAt(n, readerBook.total) : `${n} / ${readerBook.total}`;
+  }
+  return String(n);
+}
+
+/* 跳到某一段：按 seq 找第一个不小于它的节点。引用命中的那一段要闪一下，
+   否则用户看到的是"面板打开了、正文却像从中间某句开始"。 */
+function rdGoto(seq, hitCid) {
+  const box = $("readerBody");
+  const nodes = [...box.querySelectorAll(".rd-c")];
+  if (!nodes.length) return;
+  const target = hitCid
+    ? nodes.find((n) => Number(n.dataset.cid) === Number(hitCid))
+    : null;
+  const node = target
+    || nodes.find((n) => Number(n.dataset.seq) >= Number(seq))
+    || nodes[nodes.length - 1];
+  box.scrollTop = Math.max(0, node.offsetTop - 10);
+  if (target) {
+    target.classList.add("rd-hit");
+    setTimeout(() => target.classList.remove("rd-hit"), 1800);
+  }
+  rdSyncNow();
+}
+
+let rdRaf = 0;
+
+function rdSync() {
+  if (rdRaf) return;
+  rdRaf = requestAnimationFrame(rdSyncNow);
+}
+
+function rdSyncNow() {
+  rdRaf = 0;
+  if (readerMode !== "book") return;
+  const box = $("readerBody");
+  const nodes = box.querySelectorAll(".rd-c");
+  if (!nodes.length) return;
+  let cur = nodes[0];
+  for (let i = 0; i < nodes.length; i += 1) {
+    if (nodes[i].offsetTop - box.scrollTop <= 28) cur = nodes[i];
+    else break;
+  }
+  const seq = Number(cur.dataset.seq);
+  if (readerCur && readerCur.seq === seq) return;
+  const p = cur.querySelector(".rd-p");
+  readerCur = {
+    id: Number(cur.dataset.cid), seq, text: p ? p.textContent : "",
+  };
+  $("readerPos").textContent = rdPosText(seq);
+  rdSetBar(seq);
+  rdSavePos();
+}
+
+async function openBook(docId, seq, hitCid) {
+  readerMode = "book";
+  // 清掉上一本书的定位：rdSyncNow 靠"seq 变了"才写位置文案，不清就会
+  // 沿用旧值——切到维语重开时，位置那行还是中文。
+  readerCur = null;
   readerShow(true);
-  $("readerBody").textContent = t.readerLoading || "…";
-  $("readerBody").dataset.tr = "0";
-  $("readerTitle").textContent = "";
-  $("readerSub").textContent = "";
-  $("readerPrev").disabled = true;
-  $("readerNext").disabled = true;
+  $("readerBody").innerHTML = `<p class="rd-load">${esc(t.readerLoading || "…")}</p>`;
   $("readerTr").hidden = uiLang !== "ug";
   $("readerTr").textContent = t.readerTr;
+  $("readerPrev").textContent = t.readerPrev;
+  $("readerNext").textContent = t.readerNext;
+  $("readerPrev").disabled = false;
+  $("readerNext").disabled = false;
+  // 方向按正文内容定，不按界面语言：维语界面下读中文古籍，套 rtl 会把
+  // 句号、问号甩到行首（"? 问：治法如何"），中文也整段右对齐。auto 让
+  // 浏览器看首字符——中文段走 LTR，维语译文段自动 RTL。
+  $("readerBody").dir = "auto";
+  const docs = await loadReaderDocs();
+  if (docs && docs.length) {
+    $("readerDoc").hidden = false;
+    $("readerDoc").value = String(docId);
+  } else {
+    $("readerDoc").hidden = true;
+  }
+  // 前面留 6 段上下文：只给命中的那一句，等于把书撕成一页；上次读到第
+  // 200 段也一样，重开时不能只剩一段孤零零的字。
+  const start = Math.max(0, (Number(seq) || 0) - 6);
+  try {
+    const d = await rdWindow(docId, start);
+    readerBook = {
+      id: d.id, title: d.title, total: Number(d.total) || 0,
+      loadedTo: d.chunks.length ? Number(d.chunks[d.chunks.length - 1].seq) : start,
+      loading: false,
+    };
+    $("readerTitle").textContent = bookTitle(d.title);
+    $("readerSub").textContent = t.readerSub
+      ? t.readerSub(readerBook.total) : `${readerBook.total} 段`;
+    rdPaint(d.chunks);
+    const seek = Number.isFinite(Number(seq)) && Number(seq) > 0 ? Number(seq) : start;
+    rdGoto(seek, hitCid);
+  } catch (err) {
+    $("readerBody").innerHTML = `<p class="rd-load">${esc(t.netErr || "…")}</p>`;
+    console.warn("[reader] book", err);
+  }
+}
+
+async function rdMore() {
+  if (readerMode !== "book" || !readerBook || readerBook.loading) return;
+  const from = readerBook.loadedTo + 1;
+  if (from >= readerBook.total) return;
+  readerBook.loading = true;
+  const btn = $("readerBody").querySelector("[data-rd-more]");
+  if (btn) btn.disabled = true;
+  try {
+    const d = await rdWindow(readerBook.id, from);
+    if (!d.chunks || !d.chunks.length) {
+      readerBook.loadedTo = readerBook.total - 1;
+    } else {
+      const tail = $("readerBody").querySelector(".rd-tail, .rd-end");
+      const html = d.chunks.map(rdChunkHtml).join("");
+      if (tail) tail.insertAdjacentHTML("beforebegin", html);
+      else $("readerBody").insertAdjacentHTML("beforeend", html);
+      readerBook.loadedTo = Number(d.chunks[d.chunks.length - 1].seq);
+      if (tail) tail.outerHTML = rdTailHtml();
+      // 续完把视野移到新内容开头：否则用户还停在旧窗口末尾，得自己往下滚，
+      // 会以为"点了没反应"。
+      rdGoto(Number(d.chunks[0].seq));
+    }
+  } catch (err) {
+    console.warn("[reader] more", err);
+    if (btn) btn.disabled = false;
+  } finally {
+    readerBook.loading = false;
+  }
+}
+
+/* 单段模式：维医库的引用走这里，行为和原来一致（前后邻段 id 由 /api/cite 给）。 */
+function openSingle(d) {
+  readerMode = "single";
+  readerBook = null;
+  readerCur = d;
+  readerShow(true);
+  const body = $("readerBody");
+  body.dataset.tr = "0";
+  $("readerBar").hidden = true;
+  $("readerTitle").textContent = bookTitle(d.title);
+  $("readerSub").textContent = [d.heading_path,
+    d.page_no ? t.readerPage(d.page_no) : ""].filter(Boolean).join(" · ");
+  body.textContent = d.text || "";
+  body.dir = "auto";            // 同上：中文原文不跟着维语界面走 RTL
+  $("readerTr").hidden = uiLang !== "ug";
+  $("readerTr").textContent = t.readerTr;
+  $("readerPrev").textContent = t.readerPrev;
+  $("readerNext").textContent = t.readerNext;
+  $("readerPrev").disabled = !d.prev;
+  $("readerNext").disabled = !d.next;
+  $("readerPos").textContent = String(d.seq + 1);
+  $("readerDoc").hidden = true;
+}
+
+/* 点引用进来：先问这一句属于哪本书。属于古籍库就走整本连载（带上下文），
+   否则按单段展示——维医库的引用没必要把整篇指南拉下来。 */
+async function openReader(chunkId) {
+  if (!chunkId) return;
   try {
     const r = await fetch(`/api/cite/${chunkId}`, { cache: "no-store" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
-    readerCur = d;
-    $("readerTitle").textContent = bookTitle(d.title);
-    $("readerSub").textContent = [d.heading_path,
-      d.page_no ? t.readerPage(d.page_no) : ""].filter(Boolean).join(" · ");
-    $("readerBody").textContent = d.text || "";
-    $("readerBody").dir = uiLang === "ug" ? "rtl" : "auto";
-    $("readerPrev").textContent = t.readerPrev;
-    $("readerNext").textContent = t.readerNext;
-    $("readerPrev").disabled = !d.prev;
-    $("readerNext").disabled = !d.next;
-    $("readerPos").textContent = String(d.seq + 1);
-    if (view === "classic") {
-      const docs = await loadReaderDocs();
-      if (docs && docs.length) {
-        $("readerDoc").hidden = false;
-        $("readerDoc").value = String(d.doc_id);
-      }
-    } else {
-      $("readerDoc").hidden = true;
+    const docs = await loadReaderDocs();
+    if (docs && docs.some((x) => Number(x.id) === Number(d.doc_id))) {
+      return openBook(d.doc_id, d.seq, d.id);
     }
+    return openSingle(d);
   } catch (err) {
+    readerShow(true);
     $("readerBody").textContent = t.netErr || "…";
     console.warn("[reader]", err);
   }
@@ -1036,11 +1303,63 @@ async function openReader(chunkId) {
 async function openClassicBrowser() {
   const docs = await loadReaderDocs();
   const first = (docs || []).find((d) => d.first_chunk);
-  if (first) openReader(first.first_chunk);
+  if (!first) return;
+  // 接着上次读：读《本草纲目》读到第 120 段，关掉回来还在第 120 段。
+  openBook(first.id, rdSavedPos(first.id) || 0);
+}
+
+function rdStep(dir) {
+  if (!readerCur) return;
+  const cur = Number(readerCur.seq) || 0;
+  if (dir > 0) {
+    if (!readerBook || cur + 1 >= readerBook.total) return;
+    const has = $(`#readerBody .rd-c[data-seq="${cur + 1}"]`);
+    if (has) rdGoto(cur + 1);
+    else rdMore().then(() => rdGoto(cur + 1));
+  } else {
+    if (cur <= 0) return;
+    const has = $(`#readerBody .rd-c[data-seq="${cur - 1}"]`);
+    if (has) rdGoto(cur - 1);
+    else openBook(readerBook.id, Math.max(0, cur - RD_WIN), cur - 1);
+  }
 }
 
 async function readerToggleTr() {
   if (!readerCur) return;
+  if (readerMode === "book") {
+    // 整窗翻译没有意义（一次 30 段），只译正在看的那一段。
+    const el = $(`#readerBody .rd-c[data-seq="${readerCur.seq}"] .rd-p`);
+    if (!el) return;
+    if (el.dataset.tr === "1") {
+      el.textContent = readerCur.text;
+      el.dataset.tr = "0";
+      $("readerTr").textContent = t.readerTr;
+      return;
+    }
+    let tr = readerTrCache.get(readerCur.id);
+    if (!tr) {
+      $("readerTr").disabled = true;
+      try {
+        const r = await fetch("/api/answer/localize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ texts: [readerCur.text] }),
+        });
+        const d = await r.json();
+        tr = (d.translations || [""])[0] || "";
+        if (tr) readerTrCache.set(readerCur.id, tr);
+      } catch (err) {
+        console.warn("[reader] translate", err);
+      } finally {
+        $("readerTr").disabled = false;
+      }
+    }
+    if (!tr) return;
+    el.textContent = tr;
+    el.dataset.tr = "1";
+    $("readerTr").textContent = t.readerOrig;
+    return;
+  }
   const body = $("readerBody");
   if (body.dataset.tr === "1") {
     body.textContent = readerCur.text || "";
@@ -1079,16 +1398,33 @@ if ($("readerClose")) {
       readerShow(false);
     }
   });
-  $("readerPrev").onclick = () => readerCur && readerCur.prev && openReader(readerCur.prev);
-  $("readerNext").onclick = () => readerCur && readerCur.next && openReader(readerCur.next);
+  $("readerPrev").onclick = () => (readerMode === "book"
+    ? rdStep(-1)
+    : (readerCur && readerCur.prev && openReader(readerCur.prev)));
+  $("readerNext").onclick = () => (readerMode === "book"
+    ? rdStep(1)
+    : (readerCur && readerCur.next && openReader(readerCur.next)));
   $("readerTr").onclick = readerToggleTr;
+  // 「继续往下读」在正文流里，事件挂容器上：重画窗口时按钮会被换掉。
+  $("readerBody").addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-rd-more]")) rdMore();
+  });
+  $("readerBody").addEventListener("scroll", rdSync, { passive: true });
   $("readerDoc").onchange = () => {
     const d = (readerDocs || []).find((x) => String(x.id) === $("readerDoc").value);
-    if (d && d.first_chunk) openReader(d.first_chunk);
+    if (!d) return;
+    openBook(d.id, rdSavedPos(d.id) || 0);
   };
   $("btnBrowse").onclick = () => openClassicBrowser();
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !$("reader").hidden) readerShow(false);
+    if ($("reader").hidden) return;
+    if (ev.key === "Escape") { readerShow(false); return; }
+    if (readerMode !== "book") return;
+    // 焦点在输入框/下拉里时不抢方向键——那是光标移动。
+    const tag = (ev.target && ev.target.tagName) || "";
+    if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+    if (ev.key === "ArrowRight" || ev.key === "PageDown") { ev.preventDefault(); rdStep(1); }
+    if (ev.key === "ArrowLeft" || ev.key === "PageUp") { ev.preventDefault(); rdStep(-1); }
   });
 }
 
@@ -2940,6 +3276,7 @@ function setLangMode(on) {
   try { localStorage.setItem(LANG_KEY, uiLang); } catch (e) { /* 隐私模式忽略 */ }
   t = T[uiLang] || T[info.lang];
   applyChrome();          // 内含 renderLangSwitch：高亮跟着走
+  rdRelabel();            // 阅读器开着时，位置与按钮文案跟着换语言
   // 小结是"按当时语言生成的一份文本"，切语言后不混着显示，关掉重开。
   if ($("pvSum")) pvSumShow(false);
   // 切语言就是纯渲染：译文在提问收尾时由后端 localized 事件一次备好、

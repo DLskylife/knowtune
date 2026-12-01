@@ -999,8 +999,38 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
   cursor: pointer; }
 .reader-x:hover { background: var(--surface-2); color: var(--ink); }
 .reader-body { flex: 1; padding: 18px 20px; overflow: auto; white-space: pre-wrap;
-  line-height: 1.9; font-size: 14.5px; color: var(--ink); }
+  line-height: 1.9; font-size: 14.5px; color: var(--ink); position: relative; }
 .reader-body[dir=rtl] { line-height: 2; }
+
+/* 读到哪儿了：一条 3px 的进度条，不占位。整本 201 段时，「第 37 段」这个
+   数字本身说明不了还剩多少。 */
+.reader-bar { height: 3px; background: var(--surface-2); flex: none; }
+.reader-bar[hidden] { display: none; }
+.reader-bar i { display: block; height: 100%; width: 0; min-width: 2px;
+  background: linear-gradient(90deg, var(--acc), var(--acc-2));
+  transition: width .18s ease-out; }
+
+/* 整本连载的正文：一段一块，段间用留白分，不加分隔线——古籍一行一段已经
+   够碎了，再加线更像表格。`pre-wrap` 留在正文段上，OCR 的换行照样保真。 */
+.rd-c { padding: 0 0 10px; }
+.rd-c .rd-p { margin: 0; white-space: pre-wrap; }
+/* 行内小标题：OCR 把「关键词」「问：治法如何」和正文切成同样大小的行，
+   不加一层重量差，整篇就是一条没有结构的河。 */
+.rd-k { font-weight: 600; color: var(--ink-2); letter-spacing: .01em; }
+.rd-c:last-of-type { padding-bottom: 4px; }
+/* 引用命中的那一段：文字块铺一层淡绿底、左侧一道绿线，1.8 秒后退掉。
+   不用伪元素压 z-index:-1——那会落到面板背景下面，看不见。 */
+.rd-c.rd-hit .rd-p {
+  background: var(--acc-soft); border-radius: 5px;
+  box-shadow: 0 0 0 7px var(--acc-soft);
+  border-inline-start: 2px solid var(--acc);
+  padding-inline-start: 8px; margin-inline-start: -10px;
+}
+.rd-load { margin: 0; color: var(--ink-3); font-size: 13px; }
+.rd-tail { padding: 6px 0 10px; text-align: center; }
+.rd-more { height: 34px; padding: 0 16px; border-style: dashed; }
+.rd-end { margin: 4px 0 8px; text-align: center;
+  font-size: 12px; color: var(--ink-3); }
 .reader-foot { display: flex; align-items: center; justify-content: center;
   gap: 14px; padding: 10px 16px 14px; border-top: 1px solid var(--line-soft); }
 .reader-pos { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }

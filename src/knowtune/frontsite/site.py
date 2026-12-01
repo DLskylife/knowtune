@@ -391,6 +391,12 @@ def build_site(spec, state: Any) -> FastAPI:
         库被删了、或者库里一篇 ready 文档都没有，都当作"还没分库"：
         这样先改配置后搬数据（或者反过来搬完又撤销）的窗口里，板块不会
         突然变成一片空白，问答也不会拿维医指南冒充古籍。
+
+        另一个坑：`classic_kb_id` 写错号也不会报错，只会"安静地用错库"。
+        2026-11-28 它漂成 3，而 #3 被换成「临床药理」的 OCR 全量导入，
+        古籍栏于是只剩一篇 clinical_pharmacology_ocr.md——书目全对、内容全错。
+        `config/instances.yaml` 里那段注释会被 instcfg 整份重写抹掉，所以
+        这里再记一份。
         """
         cid = max(0, int(getattr(s, "classic_kb_id", 0) or 0))
         if not cid or cid == int(s.kb_id):
@@ -686,6 +692,59 @@ def build_site(spec, state: Any) -> FastAPI:
             }
             for r in rows
         ]
+
+    @app.get("/api/classic/doc/{doc_id}")
+    def classic_doc(doc_id: int, start: int = 0, count: int = 30) -> dict:
+        """整本古籍的一窗正文。
+
+        阅读器原来是「一段一弹窗」：1120 段的库要点上千次"下一段"，一屏只有
+        几行字。改成按窗取（默认 30 段），前端连续渲染、往下读续下一窗。
+        不做"整本一次取回"：整本 JSON 是 475~912 KB（OCR 文本里塞满空格），
+        手机端光下载就要几秒，只为了读第 3 页。
+
+        `start` 是 chunk.seq（不是数组下标）——引用跳转要知道"从第几段开始"，
+        而这个号是库里现成的。
+        """
+        s = _cur()
+        conn = state.db.conn()
+        cid = _classic_kb_id(conn, s)
+        if not cid:
+            raise HTTPException(404, "古籍库未配置")
+        doc = conn.execute(
+            "SELECT id, title, active_gen FROM document"
+            " WHERE id=? AND kb_id=? AND status='ready'",
+            (doc_id, cid),
+        ).fetchone()
+        if doc is None:
+            raise HTTPException(404, "这本书不存在")
+        gen = int(doc["active_gen"] or 0)
+        n = max(1, min(int(count), 60))
+        first = max(0, int(start))
+        rows = conn.execute(
+            "SELECT id, seq, page_no, text FROM chunk"
+            " WHERE doc_id=? AND generation=? AND seq>=?"
+            " ORDER BY seq ASC LIMIT ?",
+            (doc_id, gen, first, n),
+        ).fetchall()
+        total = conn.execute(
+            "SELECT COUNT(*) FROM chunk WHERE doc_id=? AND generation=?",
+            (doc_id, gen),
+        ).fetchone()[0]
+        return {
+            "id": int(doc["id"]),
+            "title": doc["title"],
+            "total": int(total),
+            "start": first,
+            "chunks": [
+                {
+                    "id": int(r["id"]),
+                    "seq": int(r["seq"]),
+                    "page_no": r["page_no"],
+                    "text": r["text"],
+                }
+                for r in rows
+            ],
+        }
 
     @app.post("/api/ask")
     def ask(req: SiteAsk) -> StreamingResponse:
