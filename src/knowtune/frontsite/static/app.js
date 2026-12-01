@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.68";
+window.SITE_BUILD = "1.7.69";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -1517,8 +1517,8 @@ function sourcesBar(citations, rec) {
   if (!citations || !citations.length) return null;
   const det = document.createElement("details");
   det.className = "srcs";
-  // 引用预览不在语言包里预翻（8 条 × 600 字占整包七成字数），
-  // 展开来源面板时才按需补译，翻过就进缓存。
+  // 引用预览已随语言包预翻（后端 _build_localized_pack 把 preview 一并打包）。
+  // 这里只做兜底：预译超时或失败的那几条，展开时补一次，翻过进缓存。
   det.addEventListener("toggle", () => {
     if (!det.open || uiLang !== "ug") return;
     const bot = det.closest(".msg.bot");
@@ -1553,9 +1553,9 @@ function sourcesBar(citations, rec) {
   return det;
 }
 
-/* 展开来源面板时补译预览（只在维语界面）。
-   语言包不预翻预览：那部分字数占整包七成，而翻译吞吐受云端并发上限约束，
-   总字数直接等于用户等待时间。这里按需翻、翻一次进服务端缓存。 */
+/* 预览的兜底补译（只在维语界面且该条确实缺译文时触发）。
+   主路径是提问收尾随语言包预翻；这里只处理预译超时 / 失败漏下的那几条，
+   保证"展开来源永远是维语"这条底线，不让任何一条停在中文。 */
 async function ensureCitPreview(det, rec) {
   if (!rec || !rec.cit || det.dataset.loc) return;
   const need = [];

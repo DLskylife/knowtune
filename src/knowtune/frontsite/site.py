@@ -83,17 +83,16 @@ def _build_localized_pack(answer: str, draft: str, question: str,
             slots.append(("main", "qu", question.strip()))
         if is_zh(title):
             slots.append(("main", "tu", title))
-        # 引用的 doc_title / heading_path 随包翻（都很短），**预览不翻**：
-        # 8 条 × 600 字预览占到整包七成以上字数，而上游并发并不线性
-        # （10 路时每轮反而慢一倍，有效吞吐约 0.7 块/秒），所以总字数就是耗时。
-        # 预览改成前端展开来源面板时按需调 /api/answer/localize 补，翻一次进缓存；
-        # 用户不看来源就不花这份钱，语言包从 20 秒级降到 6 秒级。
+        # 引用的 doc_title / heading_path / preview 全部随语言包一次翻完。
+        # 预览确实是整包字数的七成，会拖长语言包（实测 6s → 20s 级），但
+        # "切了语言还有中文残留"的代价比多等十几秒更重：用户展开来源看到的
+        # 必须是维语。预译失败时前端 `ensureCitPreview` 仍会在展开时兜底补译。
         for i, c in enumerate(citations):
-            for f in ("doc_title", "heading_path"):
+            for f in ("doc_title", "heading_path", "preview"):
                 v = c.get(f)
                 if not v:
                     continue
-                s = str(v)
+                s = str(v)[:600] if f == "preview" else str(v)
                 if is_zh(s):
                     slots.append((f"cit{i}", f, s))
         if not slots:
