@@ -9,4 +9,4 @@
 provider: aliyun
 model: deepseek-v4.1-flash-1017
 translator_provider: niutrans
-translator_model: ''
+translator_model: zh-uy
