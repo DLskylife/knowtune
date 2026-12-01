@@ -56,8 +56,18 @@
   --shadow: 0 4px 18px rgba(17, 20, 26, .05), 0 1px 2px rgba(17, 20, 26, .04);
   --shadow-lg: 0 12px 36px rgba(17, 20, 26, .1), 0 2px 6px rgba(17, 20, 26, .05);
 
-  --ug: "Microsoft Uighur", "UKIJ Tuz Tom", "ALKATIP Tor", "Noto Naskh Arabic",
-        "Segoe UI", Tahoma, sans-serif;
+  /* 维语字形真正能指望的只有 Microsoft Uighur（UKIJ / ALKATIP 要新疆本地
+     装机才有）。它是 2005 年的单一字重 OpenType：cap 966/2048 = 0.47em，
+     同样 px 看着比汉字小一半；又完全没有中文和拉丁字形，中维混排时汉字
+     只能一路 fallback 到系统默认。所以栈里要把中文显式接住，别让它掉进
+     兜底字体——同一句里两种字来自不同字体，字高就对不上。 */
+  --ug: "Microsoft Uighur", "UKIJ Tuz Tom", "ALKATIP Tor",
+        "PingFang SC", "Microsoft YaHei", "Noto Sans SC",
+        Tahoma, "Segoe UI", sans-serif;
+  /* UI 小字（胶囊、导航副行、说明、键盘格）另走一条：Uighur 在 13px 以下
+     笔画糊成一团，Tahoma 有阿拉伯字形、有真粗体、小字号清楚。 */
+  --ug-ui: Tahoma, "Microsoft Uighur", "Microsoft YaHei", "PingFang SC",
+           "Segoe UI", sans-serif;
   /* 中文字体优先：Windows 上让雅黑承载数字和汉字，数字不会比汉字矮一截。 */
   --zh: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Segoe UI",
         system-ui, -apple-system, sans-serif;
@@ -120,6 +130,11 @@ html, body {
    汉字才 fallback 雅黑，混排字号参差。 */
 html[lang="zh"], html[lang="zh"] body,
 html[lang="en"], html[lang="en"] body { font-family: var(--zh); line-height: 1.68; }
+
+/* 控件不继承字体是浏览器的默认行为：button/input 一律落回 UA 的
+   `13.33px Arial`。切到维语后旁边全是 Uighur，按钮上的字还是 Arial 的
+   度量——同一行差半个字高，看起来就是"这颗按钮偏了"。统一继承。 */
+button, input, textarea, select { font: inherit; color: inherit; }
 body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
 
 .sr-only {
@@ -887,19 +902,122 @@ body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
    1.7.50 按用户反馈把**答案正文**从 17.5 提到 19px、小标题 18→20px，
    输入框 17.5→18.5px：这是阅读量最大的三处，别的辅助文字只微提。
    只动字号与行高，不动任何布局尺寸：按钮高度、圆角、列宽、侧栏宽度全不变。 */
+/* ── 维吾尔语字体族（1.7.77）──
+   字号补偿只解决"多小"，解决不了"错位"。"切到维语就错位"有三个来源，
+   全部跟字体族有关，跟 px 无关：
+
+   ① 三处标题走的是 --serif（宋体栈）。宋体没有阿拉伯字形，字形只能靠
+      fallback 去捡——捡到谁看系统，于是标题的笔画粗细、字面大小跟正文
+      不是一个字体，一切换就"跳"。这里显式换回 --ug。
+   ② 阿拉伯字母是连写的，letter-spacing 会把连写撑开、一个字碎成两半。
+      中文界面为了标题气口加的 .01～.045em 必须清零。
+   ③ 微软 Uighur 只有 regular，600/700 全靠描边合成；大字号合成粗会糊边、
+      变宽，跟中文界面的雅黑真粗体完全两回事。
+
+   另加两个细节：显式开阿拉伯连写特性（否则部分字体不做 contextual 替换，
+   字母各自孤立），以及 Uighur 的 descent 有 -648/2048，行高不能按 px 钉死。 */
+html[lang="ug"] {
+  font-feature-settings: "liga" 1, "calt" 1, "rlig" 1;
+}
+html[lang="ug"] .wel-text,
+html[lang="ug"] .side-name,
+html[lang="ug"] .top h1,
+html[lang="ug"] #siteTitle,
+html[lang="ug"] .reader-title,
+html[lang="ug"] .wel-eyebrow,
+html[lang="ug"] .side-meta,
+html[lang="ug"] .rd-k,
+html[lang="ug"] .new-chat,
+html[lang="ug"] .nav-item {
+  font-family: var(--ug);
+  letter-spacing: 0;
+  font-kerning: normal;
+}
+html[lang="ug"] .wel-text {
+  /* Uighur 只有 regular，500 和 400 是同一张字形表，标题就没了重量。
+     600 是合成粗——糊一点，但层级必须由它来立。字号再抬 2px，因为
+     Uighur 的字面只有 0.47em，30px 看着像 24px。 */
+  font-weight: 600;
+  font-size: 32px;
+  line-height: 1.6;
+  text-wrap: balance;        /* 别让最后一行只剩一个词 */
+}
+
+/* 小字换 Tahoma：13px 上下的 Uighur 笔画糊成一片，Tahoma 有真粗体 */
+html[lang="ug"] .tool,
+html[lang="ug"] .kb-btn,
+html[lang="ug"] .chip,
+html[lang="ug"] .nav-item .ni-meta,
+html[lang="ug"] .side-meta,
+html[lang="ug"] .disclaimer,
+html[lang="ug"] .foot,
+html[lang="ug"] .lang-switch button,
+html[lang="ug"] .src-ns,
+html[lang="ug"] .kb-key,
+html[lang="ug"] .kb-prev {
+  font-family: var(--ug-ui);
+}
+/* 键盘格：Uighur 18px 在 38px 的格子里字面只有 8px，四周空得像漏排；
+   Tahoma 20px 字面差不多 12px，上下点也清楚。 */
+html[lang="ug"] .kb-key { font-size: 20px; }
+html[lang="ug"] .kb-prev { font-size: 18px; }
+
+/* 高度按 px 钉死的胶囊里，行高也按 px 给了（13.5px / 1em）：
+   维语的 ئ 字头、ۇ ۆ 的下点正好顶到上下沿。改成倍数，让行框自己撑开，
+   容器高度不变。 */
+html[lang="ug"] .tool,
+html[lang="ug"] .kb-btn,
+html[lang="ug"] .chip { line-height: 1.6; }
+html[lang="ug"] .kb-key { line-height: 1.35; }
+/* 正文里的加粗同样只有合成粗，700 换 600——保留层级，少一点糊 */
+html[lang="ug"] .answer strong, html[lang="ug"] .answer b,
+html[lang="ug"] .md strong, html[lang="ug"] .md b { font-weight: 600; }
+
 html[lang="ug"] body { line-height: 1.85; }
-html[lang="ug"] .wel-text { font-size: 30px; line-height: 1.55; }
 html[lang="ug"] .wel-hint { font-size: 14.5px; }
-html[lang="ug"] .chip { font-size: 14px; }
+html[lang="ug"] .chip { font-size: 13.5px; }   /* Tahoma 比 Uighur 宽一档，14px 会把三颗挤成两行 */
 html[lang="ug"] #q { font-size: 18.5px; line-height: 1.9; }
 html[lang="ug"] .tool, html[lang="ug"] .kb-btn { font-size: 13.5px; }
 html[lang="ug"] .disclaimer { font-size: 13px; }
 html[lang="ug"] .nav-item { font-size: 15.5px; }
 html[lang="ug"] .nav-item .ni-meta { font-size: 12.5px; }
-html[lang="ug"] .side-name { font-size: 16px; }
+html[lang="ug"] .side-name { font-size: 17px; }
 html[lang="ug"] .side-meta { font-size: 13px; }
 html[lang="ug"] .new-chat { font-size: 15px; }
-html[lang="ug"] .top h1 { font-size: 14.5px; }
+html[lang="ug"] .top h1 { font-size: 15.5px; }
+/* 提问气泡：中文 15.5px 换成 Uighur 就是"看着像 13px"，跟下面 19px 的
+   答案差两档，用户自己写的话反而最不起眼。抬到 17.5。 */
+html[lang="ug"] .msg.user { font-size: 17.5px; line-height: 1.9; }
+/* 示例胶囊：Tahoma 比 Uighur 宽，三颗挤不进 720；2+1 的孤行很难看，
+   维语下把这条放宽到 840，三颗还是排一行。 */
+html[lang="ug"] .samples { max-width: 840px; }
+
+/* 阅读器整块漏在字号补偿之外：工具栏是 12px、正文 14.5px，中文用着刚好，
+   换成维语就成了脚注。工具栏文字（按钮、位置、副标题）是无条件界面文案，
+   直接抬一档；正文要分语言——同一块面板里既可能是中文古籍原文、也可能是
+   维语译文，所以靠段落自己带的 lang 决定，中文那半边不受影响。 */
+html[lang="ug"] .reader-title { font-size: 17px; }
+html[lang="ug"] .reader-sub,
+html[lang="ug"] .reader-select,
+html[lang="ug"] .reader-btn,
+html[lang="ug"] .reader-pos { font-size: 13.5px; }
+html[lang="ug"] .rd-more,
+html[lang="ug"] .rd-load,
+html[lang="ug"] .rd-end,
+html[lang="ug"] .side-browse { font-size: 14px; }
+/* 还剩几处小于 12.5px 的维语：侧栏分区标题（11px、还带 .03em 字距）、
+   顶栏副标题、入口卡说明、键盘提示。Uighur 在这个尺寸上笔画糊成一片，
+   全部抬到 13px 上下并清掉字距。 */
+html[lang="ug"] .hist-head span,
+html[lang="ug"] .side-group,
+html[lang="ug"] .top .sub { font-family: var(--ug-ui); font-size: 13px; letter-spacing: 0; }
+/* 入口卡说明比 11.5px 抬到 12.5 就够了：再大一档，「تۆت خىل مىزاج
+   ۋە پەرھىز تەكلىپلىرى」在 230px 的卡里会折成两行。 */
+html[lang="ug"] .feat small { font-family: var(--ug-ui); font-size: 12.5px; letter-spacing: 0; }
+html[lang="ug"] .kb-tip { font-size: 12.5px; }
+html[lang="ug"] .feat.is-duo { max-width: 506px; }   /* 维语描述更长，两卡各多半行 */
+.rd-p[lang="ug"],
+.reader-body[lang="ug"] { font-size: 18px; line-height: 2.05; }
 html[lang="ug"] .answer { font-size: 19px; line-height: 1.95; }
 html[lang="ug"] .md { line-height: 1.95; }
 html[lang="ug"] .md h3, html[lang="ug"] .md h4 { font-size: 20px; }
@@ -911,7 +1029,7 @@ html[lang="ug"] .foot { font-size: 13px; }
 html[lang="ug"] .lang-switch button { font-size: 13.5px; }
 /* 窄屏再让一档：30px 的标题在 360px 宽的手机上会折成三行 */
 @media (max-width: 860px) {
-  html[lang="ug"] .wel-text { font-size: 23px; line-height: 1.6; }
+  html[lang="ug"] .wel-text { font-size: 25px; line-height: 1.65; }
   html[lang="ug"] #q { font-size: 18px; }
   html[lang="ug"] .answer { font-size: 18px; }
 }

@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.76";
+window.SITE_BUILD = "1.7.77";
 
 /* 绝大多数调用传的是 id（"readerBody"），但阅读器要按 data-seq 找节点，
    传的是选择器串。只吃 getElementById 的话，带空格的串永远返回 null——
@@ -1313,6 +1313,7 @@ function openSingle(d) {
   // 会走"退回原文"分支，把上一段的原文盖到这一段上。
   delete body.dataset.tr;
   delete body.dataset.orig;
+  body.removeAttribute("lang");   // 上一段是译文的话，别把维语字号带给这一段中文
   $("readerTr").hidden = uiLang !== "ug";
   readerTrState("idle");
   $("readerPrev").textContent = t.readerPrev;
@@ -1415,6 +1416,7 @@ async function readerToggleTr() {
     else el.textContent = orig;
     el.dataset.tr = "0";
     delete el.dataset.orig;
+    el.removeAttribute("lang");     // 退回原文：字号跟着回落，别用维语基准读中文
     readerTrState("idle");
     return;
   }
@@ -1436,6 +1438,9 @@ async function readerToggleTr() {
   if (book) el.innerHTML = esc(tr).replace(/\r?\n/g, "<br>");
   else el.textContent = tr;
   el.dataset.tr = "1";
+  // 译文段落自带语言标记：中文古籍 14.5px 的基准拿来排维吾尔文，字面只有
+  // 一半高；CSS 按 .rd-p[lang=ug] 放大到 18px，中文那半边不受影响。
+  el.lang = "ug";
   readerTrState("on");
 }
 
