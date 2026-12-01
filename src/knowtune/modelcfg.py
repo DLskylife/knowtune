@@ -28,7 +28,7 @@ from .config import ROOT, Config, ModelEntry, ProviderCfg, _read_yaml, defaults_
 
 MODELS_CONFIG = ROOT / "config" / "models.yaml"
 
-# 两种端点。label 只用于界面分组，没有启动命令、没有提示文案——那些要么在
+# 三种端点。label 只用于界面分组，没有启动命令、没有提示文案——那些要么在
 # localmodels.py 里按真实环境算，要么根本不该有。
 KINDS: tuple[dict[str, Any], ...] = (
     {
@@ -44,6 +44,20 @@ KINDS: tuple[dict[str, Any], ...] = (
         "local": False,
         "default_base": "https://api.openai.com/v1",
         "hint": "只要实现 /v1/chat/completions 就能用。",
+    },
+    {
+        # 小牛翻译是**纯翻译服务**，不是对话端点：它只收「一段文本 + 源/目标
+        # 语种」，没有 /models、没有 chat/completions。把它列成一类端点而不是
+        # 藏在代码里的硬编码常量，是为了让它能像别的后端一样：界面上看得见、
+        # 能填密钥、能测通断、能被选成「维语翻译后端」。
+        "id": "niutrans",
+        "label": "小牛翻译（纯翻译）",
+        "local": False,
+        "default_base": "http://api.niutrans.com/NiuTransServer/translation",
+        # 它的"模型"只有一个：中↔维。写进 default_model 才能让弹窗切类型时
+        # 自动填好，否则用户得自己想一个不存在的模型名。
+        "default_model": "zh-uy",
+        "hint": "只做中↔维翻译，不能用来对话；密钥在端点卡片里填。",
     },
 )
 KIND_MAP = {k["id"]: k for k in KINDS}
@@ -72,6 +86,21 @@ def _norm_kind(kind: str | None, base_url: str | None = None) -> str:
 
 def kind_of(name: str, base_url: str | None = None) -> dict[str, Any]:
     return KIND_MAP.get(_norm_kind(name, base_url), KIND_MAP[DEFAULT_KIND])
+
+
+def is_translate_only(p: ProviderCfg | None) -> bool:
+    """纯翻译端点（小牛）：能翻一段话，但**不能对话**。
+
+    任何"选生成后端"的下拉都必须排掉它，否则用户一点就得到一个 404，而那段
+    报错长得像"模型名写错"。选"翻译后端"的下拉则要留着它——那正是它唯一的用途。
+    """
+    return p is not None and _norm_kind(p.kind, p.base_url) == "niutrans"
+
+
+def chat_providers(cfg: Config) -> list[str]:
+    """可以拿来对话/生成的端点名。顺序按配置，供下拉直接使用。"""
+    return [n for n, p in cfg.generation.providers.items()
+            if not is_translate_only(p)]
 
 
 # --------------------------------------------------------------------- 文件
@@ -297,7 +326,12 @@ def readiness(cfg: Config, name: str) -> dict[str, Any]:
     if not (p.model or "").strip():
         return {"provider": target, "ready": False, "code": "no_model", "reason": "还没填模型名"}
     # 本地端点不强求密钥（自建服务常常不鉴权），云端必须有。
-    if _norm_kind(p.kind, p.base_url) == "openai" and not p.api_key(target):
+    kind = _norm_kind(p.kind, p.base_url)
+    if kind == "niutrans" and not p.api_key(target):
+        # 纯翻译端点没有"免鉴权"这回事：小牛每次都校验 apikey，缺了必然 401。
+        return {"provider": target, "ready": False, "code": "no_key",
+                "reason": "缺小牛翻译密钥：点编辑填 API Key"}
+    if kind == "openai" and not p.api_key(target):
         return {"provider": target, "ready": False, "code": "no_key",
                 "reason": "缺密钥：点编辑填 API Key"}
     return {"provider": target, "ready": True, "code": "ok", "reason": ""}
@@ -390,6 +424,9 @@ def listing(cfg: Config) -> dict[str, Any]:
                 "current": bool(p.model) and mid == p.model,
                 "ready": ready["ready"],
                 "local": kind == "local",
+                # "生成模型"下拉必须排掉纯翻译端点：小牛没有对话能力，把它列进去
+                # 用户一点就报 404，而错误还长得像"模型名写错"。
+                "translate_only": kind == "niutrans",
             })
 
     return {

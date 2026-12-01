@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from ... import logbus, promptcfg
+from ... import logbus, modelcfg, promptcfg
 from ... import roles as roles_mod
 from ..state import state
 
@@ -45,7 +45,9 @@ def get_model_roles() -> dict:
     return {
         "roles": list(roles_mod.ROLES),
         "labels": roles_mod.ROLE_LABELS,
-        "providers": sorted(providers.keys()),
+        # 只列能对话的端点。小牛是"一段文本进、一段译文出"的纯翻译协议，
+        # 不是 chat 后端；列进来只会被误选，然后把 404 伪装成"模型名写错"。
+        "providers": sorted(modelcfg.chat_providers(state.cfg)),
         "sites": items,
     }
 

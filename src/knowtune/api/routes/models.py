@@ -65,6 +65,9 @@ def list_models() -> dict:
             data["catalog"].append({
                 "provider": p["name"], "model": mid,
                 "current": False, "ready": bool(p["ready"]),
+                # 探测出来的模型同样要标"纯翻译"，否则前端刚按 kind 过滤完，
+                # 这里又被追加回来一条 zh-uy。
+                "translate_only": p.get("kind") == "niutrans",
             })
     for c in data["catalog"]:
         m = meta.get(c["provider"]) or {}
@@ -78,15 +81,17 @@ def list_models() -> dict:
                 usage[provider].append(f"{site.name} {role}")
     for p in data["providers"]:
         p["used_by"] = usage.get(p["name"], [])
-    # 外部翻译服务（不走模型网关）：目前只有小牛。它不是 models.yaml 里的端点，
-    # 不会出现在上面的 providers 里；单独给模型页一行状态，运维才能一眼看出
-    # "翻译链路到底配没配"，而不是等切维语时才发现退回了云端模型。
+    # 外部翻译服务（不走模型网关）。小牛现在已经是 models.yaml 里的端点
+    # （`kind: niutrans`），端点卡片自带密钥状态和「测试翻译」探测，这里再报
+    # 一遍就是同一屏说两次同一件事。所以只列"还没注册成端点"的外部服务——
+    # 将来接别家翻译、暂时不想进端点表时，这一行仍然有意义。
     try:
         from ... import secrets as secrets_mod
         _niu_ready = bool(secrets_mod.get("niutrans"))
     except Exception:                       # 密钥还没 attach / 解密失败
         _niu_ready = False
-    data["translators"] = [{
+    _registered = {p["name"] for p in data["providers"]}
+    data["translators"] = [] if "niutrans" in _registered else [{
         "name": "niutrans",
         "label": "小牛翻译",
         "kind": "external",

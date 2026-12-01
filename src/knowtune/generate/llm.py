@@ -27,6 +27,7 @@ from tenacity import (
 
 from ..config import Config, ProviderCfg
 from .. import roles as roles_mod
+from .. import translate_external
 from . import think
 
 PII_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -339,6 +340,18 @@ class LLMClient:
         reasoning: str | None = None,
     ) -> Iterator[str]:
         name, prov, model = self._target(provider, model)
+        if translate_external.handles(prov):
+            # 小牛是整段返回，没有 token 流。切成小段 yield，调用方的流式
+            # 拼接逻辑（ThinkFilter / 前端增量渲染）照常工作，不会因为
+            # "一次给一大块"而出现重复或丢字。
+            text = translate_external.complete(
+                name, prov, messages, temperature=temperature or 0.2,
+                max_tokens=max_tokens or 1024, reasoning=reasoning,
+            )
+            step = 24
+            for i in range(0, len(text), step):
+                yield text[i:i + step]
+            return
         if roles_mod.split(provider)[1] and model:
             max_tokens = self._clamp_tokens(prov, model, max_tokens)
 
@@ -446,6 +459,21 @@ class LLMClient:
         reasoning: str | None = None,
     ) -> LLMResult:
         name, prov, model = self._target(provider, model)
+        # 外部翻译协议（小牛）不是 OpenAI 兼容端点：请求体、鉴权、响应字段全不
+        # 一样，走不到下面的 /chat/completions。放在最前面分派，后面的请求构造
+        # 一行都不用为它让步。
+        if translate_external.handles(prov):
+            started = time.perf_counter()
+            text = translate_external.complete(
+                name, prov, messages, temperature=temperature or 0.2,
+                max_tokens=max_tokens or 1024, reasoning=reasoning,
+            )
+            return LLMResult(
+                text=text,
+                model=str(getattr(prov, "model", "") or translate_external.KIND),
+                provider=name,
+                ttft_ms=int((time.perf_counter() - started) * 1000),
+            )
         if roles_mod.split(provider)[1] and model:
             max_tokens = self._clamp_tokens(prov, model, max_tokens)
         if _is_mock(name, prov):

@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 import httpx
 
 from .config import Config, ProviderCfg
+from . import translate_external
 
 CACHE_TTL_S = 15.0
 # 缓存格式版本。v1 没有版本号，且 key_fp 恒为 "no_key"（指纹函数没带后端名），
@@ -241,6 +242,15 @@ def probe_one(
             models=[],
         )
         return result
+
+    # 纯翻译端点（小牛）没有 /models、没有 chat/completions：按 OpenAI 那套探
+    # 只会得到一个"404 找不到"，看起来像地址填错。这里改成真译一句再判通断。
+    if translate_external.handles(p):
+        item = translate_external.probe(name, p,
+                                        timeout_s=max(timeout_s * 2, 8.0))
+        item["checked_at"] = result["checked_at"]
+        item["key_fp"] = result["key_fp"]
+        return item
 
     headers = {}
     key = p.api_key(name)

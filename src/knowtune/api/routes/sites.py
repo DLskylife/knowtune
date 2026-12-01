@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ... import logbus
+from ... import logbus, modelcfg
 from ...frontsite import instcfg
 from ..state import state
 
@@ -59,7 +59,10 @@ def list_instances() -> dict:
         "port_range": [instcfg.PORT_MIN, instcfg.PORT_MAX],
         "kbs": [dict(r) for r in state.conn.execute(
             "SELECT id, name FROM kb ORDER BY id").fetchall()],
+        # providers 全量：翻译那一列要能选到小牛（它是纯翻译协议，不是
+        # chat 端点）。chat_providers 只含能对话的，给"推理模型"那一列用。
         "providers": list(state.cfg.generation.providers.keys()),
+        "chat_providers": modelcfg.chat_providers(state.cfg),
     }
 
 

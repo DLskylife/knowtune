@@ -125,7 +125,12 @@ def build_translator(pv: dict[str, Any], main_llm: Any) -> Any:
                or os.environ.get("NIUTRANS_API_KEY", "").strip())
         if key:
             from .llm import NiuTransLLM
-            primary = NiuTransLLM(key)
+            # 地址由主项目按端点注册表注入（用户可能在界面上把它换成自建代理）。
+            # 没注入就用官方地址——独立部署那一路没有端点表可读。
+            base_url = (str(pv.get("_niutrans_base") or "").strip()
+                        or os.environ.get("NIUTRANS_API_BASE", "").strip()
+                        or "http://api.niutrans.com/NiuTransServer/translation")
+            primary = NiuTransLLM(key, base_url=base_url)
             # 额度用尽（13001）/QPS 超限（10001）时退回网关强模型：翻译慢一点，
             # 总比整条链空着、用户切语言看到中文强。链的顺序由 TranslatorChain
             # 保证——主客户端抛错才走下一个。

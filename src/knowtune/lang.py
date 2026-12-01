@@ -243,13 +243,22 @@ def translate_query(
     }
 
     last_why = ""
+    # 纯翻译端点（小牛）不认提示词：它把 user 那一段整段当正文译，模板里的
+    # 「把维语翻译成中文，只输出译文」会被当成要译的内容一起译出去。这类端点
+    # 直接喂原句，指令留在 system 里给日志看，不进请求正文。
+    _cfg = getattr(llm, "cfg", None)
+    _base = roles_mod.split(provider)[0]
+    _prov = (_cfg.generation.providers.get(_base)
+             if _cfg is not None and _base else None)
+    _plain = (_prov is not None
+              and str(getattr(_prov, "kind", "") or "").strip().lower() == "niutrans")
     # 预算要按"思考 + 译文"给，不能按"译文"给。deepseek-flash 这类推理模型
     # 会先花一大截 token 内部推理（实测一次短问题 784 reasoning tokens，168 字
     # 的长段落甚至 2197），原来 200 的上限在思考阶段就烧完了，content 直接是
     # 空串——而且不报错、不抛异常。表现就是"翻译静默失败、拿原文去查中文库"。
     budget = min(8192, max(2048, len(question) * 12))
     for i in range(max(1, attempts)):
-        use_prompt = prompt if i == 0 else retry_prompt
+        use_prompt = (question if _plain else (prompt if i == 0 else retry_prompt))
         use_sys = sys_msg if i == 0 else sys_retry
         try:
             out = llm.complete(

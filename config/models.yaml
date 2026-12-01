@@ -75,3 +75,10 @@ providers:
       alias: ''
     - id: MiniMax/MiniMax-M3.1-Flash
       alias: ''
+  niutrans:
+    base_url: http://api.niutrans.com/NiuTransServer/translation
+    model: zh-uy
+    kind: niutrans
+    models:
+    - id: zh-uy
+      alias: 中↔维

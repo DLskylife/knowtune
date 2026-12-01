@@ -101,6 +101,13 @@ def build_engine() -> PrevisitEngine:
         # 直接 load_previsit），环境变量是唯一不会在那一层被丢掉的通道。
         # 只在内存里，不落盘、不写进任何 yaml。
         os.environ["NIUTRANS_API_KEY"] = _niutrans_key
+    # 小牛端点地址同理：用户可能在模型页把它换成自建代理，而预问诊那一层在
+    # 保存参数后会 `load_previsit()` 重新读盘（那一份 pv 里没有注入字段）。
+    # 环境变量是唯一能跨过这次重建的通道；只在内存里。
+    _niu_ep = cfg.generation.providers.get("niutrans")
+    if _niu_ep is not None and str(_niu_ep.base_url or "").strip():
+        pv["_niutrans_base"] = str(_niu_ep.base_url).strip()
+        os.environ["NIUTRANS_API_BASE"] = pv["_niutrans_base"]
     store = Store(cfg.storage.data_dir / "previsit.db")
     llm = _main_llm_factory(pv)
     return PrevisitEngine(pv, store, llm, translator_factory=build_translator)

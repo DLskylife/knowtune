@@ -79,7 +79,8 @@ KnowTune 是本地单机知识库问答系统：一个 FastAPI 进程（`api/app
 | `src/knowtune/config.py` | 加载 YAML、按库标定覆盖、模型指纹校验。 | 相对路径一律相对**项目根**，不随 CWD 变；标定生效需 kb_id 非空 + 文件存在 + JSON 可读 + 指纹等于 `embedding.model@dim`（:495-510）。 |
 | `src/knowtune/kbconfig.py` | 库级参数覆盖 + 出厂基线比对。 | `kb.config_json` 存**全量快照**并标 `__full__`；「用户手动改过」判据是与出厂基线值不同，不是「键存在」（`kbconfig.py`）。 |
 | `src/knowtune/settings.py` | 可调参数的声明式注册表（边界/步长/说明/生效方式），供 `/api/settings` 与 `/api/kb/{id}/config` 共用。 | 三层取值（高→低）：运行时覆盖 > `config/local.yaml` > `config/default.yaml`；界面分两处渲染：库参数页管分块/召回/融合/精排，站点页的「回答行为」管拒答/生成/会话（全局抽屉与对话页参数入口已退役），加参数只改此文件。 |
-| `src/knowtune/modelcfg.py` | `config/models.yaml` 端点注册表读写。 | 端点只分 `local` / `openai` 两类（历史上八种 kind 已砍）；**密钥不写进 models.yaml**。 |
+| `src/knowtune/modelcfg.py` | `config/models.yaml` 端点注册表读写。 | 端点分 `local` / `openai` / `niutrans` 三类（历史上八种 kind 已砍；`niutrans` 是纯翻译协议，不是 chat 端点，`chat_providers()` 会把它从所有生成下拉里排掉）；**密钥不写进 models.yaml**。 |
+| `src/knowtune/translate_external.py` | 外部翻译协议（小牛翻译）的统一接入点：客户端复用、探测、整段翻译。 | 客户端按「端点名 + 密钥 + 地址」缓存——`NiuTransLLM` 自带 QPS 限速器，每次 new 一个等于把限速扔掉，并发补译立刻撞 10001。 |
 | `src/knowtune/promptcfg.py` | 提示词覆盖层（provider / scope），带 history / rollback / preview。 | 解析链以 `effective_fields()` 为准：`by_provider > by_scope > default > 内置`；只有 `generate` / `translate` 两个 role，界面文案不在这里。 |
 | `src/knowtune/roles.py` | 后端 / 角色解析（`translate` / `generate`）。 | 链：板块级 roles → 站点级 roles → 站点 provider，每级用已知后端名校验，不合法继续下退；没有系统级 roles / 默认 provider 这一层。 |
 | `src/knowtune/schema.sql` | 建表 DDL。 | 8 张实体表 + 1 张 FTS5 虚表 `chunk_fts`（另有 5 张 FTS5 影子表）；`journal_mode=WAL` / `foreign_keys=ON` / `synchronous=NORMAL`；时间统一 UTC ISO8601 字符串。 |

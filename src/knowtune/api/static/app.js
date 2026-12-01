@@ -891,7 +891,9 @@ async function loadProviders() {
 function syncProviderOptions(d = state.models) {
   const sel = $("providerSel");
   if (!sel) return;
-  const list = (d && d.providers) || [];
+  // 纯翻译端点（小牛）不能对话，不出现在"生成"下拉里——选中它只会得到一次
+  // 404，且报错长得像模型名写错。它只属于「翻译后端」那一处。
+  const list = ((d && d.providers) || []).filter((p) => p.kind !== "niutrans");
   if (!list.length) return;
   const prev = sel.value || localStorage.getItem("knowtune.provider") || "";
   sel.innerHTML = "";
@@ -1102,7 +1104,9 @@ function syncGenModelOptions() {
   const sel = $("genModelSel");
   if (!sel) return;
   const d = state.models || {};
-  const cat = d.catalog || [];
+  // 生成模型只列能对话的：小牛翻译那条（zh-uy）是纯翻译协议，没有
+  // /chat/completions，列进来一点就 404。
+  const cat = (d.catalog || []).filter((c) => !c.translate_only);
   const rawWant = sel.dataset.want || sel.value;
 
   const byProv = new Map();
@@ -4813,16 +4817,22 @@ function statusShort(p) {
  * 维护一份"全局当前"。所以卡片上不该出现任何"当前"的痕迹：既不是按钮，
  * 也不是徽标。 */
 function modelCard(p, total, d) {
+  // 小牛这类纯翻译端点没有 /models、没有对话，卡片上那两颗按钮对它没意义：
+  // 「探测」点下去应该真译一句，「提示词」点下去只会让人以为它能对话。
+  const trOnly = p.kind === "niutrans";
   return `
     <article class="svc-card" data-card="${esc(p.name)}">
       <header>
         <i class="dot ${dotOf(p.status)}"></i>
         <b class="ell">${esc(p.name)}</b>
+        ${trOnly ? `<span class="hint" title="纯翻译协议：只做中↔维，不能对话">翻译</span>` : ""}
         <span class="sp"></span>
         <button class="icon-btn" data-mact="probe" data-name="${esc(p.name)}"
-          title="测试联通：先拉 /models，再真发一次一句话，能出字才算通">⟳</button>
-        <button class="icon-btn" data-mact="prompt" data-name="${esc(p.name)}"
-          title="给这个后端单独配提示词（小模型要拆成条款，云端强模型一句话就够）">Aa</button>
+          title="${trOnly
+            ? "测试翻译：真发一句中文，回维语才算通"
+            : "测试联通：先拉 /models，再真发一次一句话，能出字才算通"}">⟳</button>
+        ${trOnly ? "" : `<button class="icon-btn" data-mact="prompt" data-name="${esc(p.name)}"
+          title="给这个后端单独配提示词（小模型要拆成条款，云端强模型一句话就够）">Aa</button>`}
         <button class="icon-btn" data-mact="edit" data-name="${esc(p.name)}" title="编辑地址 / 密钥 / 模型清单">✎</button>
         ${total > 1
           ? `<button class="icon-btn danger" data-mact="del" data-name="${esc(p.name)}" title="删除这个后端">✕</button>`
@@ -6763,9 +6773,14 @@ function siteInlinePanels(i, meta, plan, defProv, pv, kbc) {
 
   const sec = (key) => (i.sections && i.sections[key]) || {};
   const secOn = (key) => sec(key).enabled !== false;
+  // 翻译列可以选纯翻译端点（小牛），推理列不能——它没有对话协议，选进去
+  // 每一次问答都会 404，而报错长得像模型名写错。
+  const selList = (role) => role === "translate"
+    ? (d.providers || [])
+    : (d.chat_providers || d.providers || []);
   const sel = (field, role, cur, title, headLabel) =>
     `<select data-f="${field}" title="${esc(title)}">${
-      provSelect(role, cur, d.providers, meta, defProv,
+      provSelect(role, cur, selList(role), meta, defProv,
         headLabel || (field.startsWith("sec_") ? "跟随站点" : "跟随上级"))}</select>`;
 
   // 一行字段：标签在左、控件在右，说明放在控件下方，不再往控件行里塞小字。
