@@ -1,6 +1,6 @@
 /* 构建号：与 index.html 里那份一致，不一致说明浏览器拿到的是旧 JS，
    页面加载完会强制换一次（见 index.html 的自检脚本）。 */
-window.ADMIN_BUILD = "0.9.122";
+window.ADMIN_BUILD = "0.9.123";
 
 const $ = (id) => document.getElementById(id);
 
@@ -4961,6 +4961,26 @@ function bindGatewayChips(g) {
  * 存在哪、怎么保护的。刻意不给"改为不保存"的按钮：要关这个就去编辑弹窗里关，
  * 页面上不摆一颗一比就能把钥匙删掉的按钮。
  */
+/* ------------------------------------------------------- 模型页 · 外部翻译服务 */
+
+/* 小牛这类外部翻译服务不走模型网关，也就不在 models.yaml 的端点清单里。
+   单独一行状态，让运维能确认"翻译链路配没配"；清空密钥后这里会立刻变
+   未配置，不用等切维语时才发现退回了云端模型。 */
+function translatorHtml(d) {
+  const list = (d && d.translators) || [];
+  if (!list.length) return "";
+  const items = list.map((t) => {
+    const ok = Boolean(t.configured);
+    return `<span class="tr-item">
+      <i class="dot ${ok ? "ok" : "warn"}"></i>
+      <b>${esc(t.label || t.name)}</b>
+      <span class="tr-state ${ok ? "ok" : "warn"}">${ok ? "已配置" : "未配置"}</span>
+      <span class="tr-note">${esc(t.note || "")}</span>
+    </span>`;
+  }).join("");
+  return `<div class="tr-svc"><span class="tr-k">翻译服务</span>${items}</div>`;
+}
+
 function keyNoteHtml(d) {
   const has = (d.providers || []).some((p) => p.key_present);
   if (d.key_autosave === false) {
@@ -5127,6 +5147,7 @@ async function renderModels() {
   box.innerHTML = `<div class="page">
     ${sysResHtml()}
     ${keyNoteHtml(d)}
+    ${translatorHtml(d)}
     <section class="svc-sec">
       <header class="sec-head">
         <h3>本地模型</h3>
@@ -6596,9 +6617,16 @@ function provSelect(role, cur, providers, meta, defProvider, headLabel) {
   }
   let orphan = "";
   if (ref && !(providers || []).includes(curBase)) {
+    // 外部翻译服务不是模型端点（不在 models.yaml 里），不能套"已不存在"那套
+    // 文案——运维看到会以为配错了，手动改回云端模型，翻译就悄悄降级了。
+    const EXTERNAL_SERVICES = { niutrans: "小牛翻译（外部服务）" };
+    const ext = EXTERNAL_SERVICES[curBase];
     const bareModel = !curModel && knownModels.has(curBase);
-    orphan = `<option value="${esc(ref)}" selected>${esc(ref)}${
-      bareModel ? "" : "（已不存在）"}</option>`;
+    orphan = ext
+      ? `<optgroup label="外部翻译服务"><option value="${esc(ref)}" selected
+           title="外部翻译服务，不经模型网关">${esc(ext)}</option></optgroup>`
+      : `<option value="${esc(ref)}" selected>${esc(ref)}${
+        bareModel ? "" : "（已不存在）"}</option>`;
   }
 
   return head + orphan + groups;

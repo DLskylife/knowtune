@@ -78,6 +78,21 @@ def list_models() -> dict:
                 usage[provider].append(f"{site.name} {role}")
     for p in data["providers"]:
         p["used_by"] = usage.get(p["name"], [])
+    # 外部翻译服务（不走模型网关）：目前只有小牛。它不是 models.yaml 里的端点，
+    # 不会出现在上面的 providers 里；单独给模型页一行状态，运维才能一眼看出
+    # "翻译链路到底配没配"，而不是等切维语时才发现退回了云端模型。
+    try:
+        from ... import secrets as secrets_mod
+        _niu_ready = bool(secrets_mod.get("niutrans"))
+    except Exception:                       # 密钥还没 attach / 解密失败
+        _niu_ready = False
+    data["translators"] = [{
+        "name": "niutrans",
+        "label": "小牛翻译",
+        "kind": "external",
+        "configured": _niu_ready,
+        "note": "外部翻译服务，不经模型网关",
+    }]
     # 没有"当前后端"可置顶，按本地优先、再按名字排，顺序稳定可预期。
     data["catalog"].sort(key=lambda c: (
         not c["local"], c["provider"], c["model"]))

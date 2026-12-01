@@ -3648,3 +3648,16 @@ details.sbk-note-line[open] > summary::before { transform: rotate(90deg); }
   .app[data-view="site"] .sif-row { gap: 10px; }
   .app[data-view="site"] .sif-v input[type="number"] { width: 96px; }
 }
+
+
+/* 模型页 · 外部翻译服务（小牛）：不在 models.yaml 的端点清单里，单独一行状态 */
+.tr-svc { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--line);
+  border-radius: var(--r); background: var(--surface-2);
+  font-size: 12.5px; color: var(--text-2); }
+.tr-svc .tr-k { color: var(--text-3); }
+.tr-item { display: inline-flex; align-items: center; gap: 8px; }
+.tr-item b { color: var(--text); font-weight: 600; }
+.tr-state.ok { color: var(--ok); }
+.tr-state.warn { color: var(--warn); }
+.tr-note { color: var(--text-3); }
