@@ -4,6 +4,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .idea/workspace.xml
+# 编辑器工作区文件（含本机绝对路径，谁的机器谁自己生成）
+*.code-workspace
 _pytest_tmp/
 
 # 本地密钥与环境变量。密钥只走界面填写或环境变量，绝不入库。
