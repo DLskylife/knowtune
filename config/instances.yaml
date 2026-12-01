@@ -21,7 +21,10 @@ instances:
   alt:
     lang: zh
     kb_name: 维医知识问答
-  classic_kb_id: 3
+  # 古籍板块绑的库。必须是「古籍知识库」(#4 = 内经/难经/伤寒论/脉经/本草纲目)：
+  # 曾经写成 3，而 #3 后来被换成「临床药理（试导入）」的 OCR 全量导入（26578 段），
+  # 于是古籍栏的书目只有一篇 clinical_pharmacology_ocr.md，按书溯源成了空话。
+  classic_kb_id: 4
   classic_keywords:
   - 古籍
   sections:

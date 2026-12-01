@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ئۇيغۇر تېبابىتى بىلىم سوئال-جاۋاب سىستېمىسى</title>
-<link rel="stylesheet" href="/style.css?v=1.7.69">
+<link rel="stylesheet" href="/style.css?v=1.7.70">
 <link rel="icon" href="data:,">
 <script>
   /*
@@ -16,7 +16,7 @@
    * 版本」，不是「刷过一次」——早先写死 "1"，第一次升级刷过之后，后面
    * 每次升级都被这枚标记挡住，浏览器一直跑旧 JS，界面修了也看不见。
    */
-  window.SITE_REQ_BUILD = "1.7.69";
+  window.SITE_REQ_BUILD = "1.7.70";
   addEventListener("load", function () {
     if (window.SITE_BUILD === window.SITE_REQ_BUILD) return;
     const key = "knowtune.site.reloaded";
@@ -104,28 +104,12 @@
           <h2 class="wel-text" id="welText" dir="auto"></h2>
         </div>
         <p class="wel-hint" id="welHint" dir="auto"></p>
-        <!-- 能力入口条：空态不该只有一句招呼。三张卡片分别进古籍溯源、
-             体质自测、预问诊，把"这个系统能做什么"在首屏说清楚。 -->
-        <div class="feat" id="feat">
-          <button class="feat-card" type="button" data-feat="classic">
-            <span class="feat-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M4 5.5c3.2-1.2 5.6-1.2 8 0 2.4-1.2 4.8-1.2 8 0v13c-3.2-1.2-5.6-1.2-8 0-2.4-1.2-4.8-1.2-8 0Z"/><path d="M12 5.5v13"/></svg>
-            </span>
-            <span class="feat-body"><b id="featClassicT"></b><small id="featClassicD"></small></span>
-          </button>
-          <button class="feat-card" type="button" data-feat="quiz">
-            <span class="feat-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A3.5 3.5 0 0 1 12 7a3.5 3.5 0 0 1 7 3.5C19 15.6 12 20 12 20Z"/></svg>
-            </span>
-            <span class="feat-body"><b id="featQuizT"></b><small id="featQuizD"></small></span>
-          </button>
-          <button class="feat-card" type="button" data-feat="pv">
-            <span class="feat-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M4.5 6.5h15v9h-8l-4 3v-3h-3Z"/><path d="M8 10h8M8 12.8h5"/></svg>
-            </span>
-            <span class="feat-body"><b id="featPvT"></b><small id="featPvD"></small></span>
-          </button>
-        </div>
+        <!-- 首屏封面：内容按板块由 renderFeat() 现画。
+             以前这里是写死的一张共用卡条（古籍溯源 / 体质自测 / 预问诊），
+             三个板块看到的是同一套——进古籍栏照样被推「预问诊」，点「古籍
+             溯源」又跳去另一个库，用户分不清自己在哪一栏。拆开之后：
+             维医栏只挂本栏功能，古籍栏直接把书目铺出来按书溯源。 -->
+        <div class="feat" id="feat"></div>
       </div>
       <div class="msgs" id="msgs"></div>
       <!-- 预问诊用同一个聊天区、同一套气泡与输入框，只是把消息画在这里。
@@ -271,6 +255,6 @@
     </footer>
   </section>
 </div>
-<script src="/app.js?v=1.7.69"></script>
+<script src="/app.js?v=1.7.70"></script>
 </body>
 </html>
