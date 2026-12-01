@@ -20,7 +20,7 @@ import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -47,6 +47,40 @@ from .routing import provider_for
 from .instcfg import default_copy
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+
+def _ground_citations(answer: str, draft: str, cits: list,
+                      cited_ids: list[int]) -> tuple[str, str, list]:
+    """只留下答案真正引用到的来源，编号压实成 1..k。
+
+    原来下发的是 `bundle.citations`——"喂给模型的候选"被当成了"答案的来源"。
+    后果是：问"你是谁"这种一句资料都没用的回答，来源面板照样列 8 条（维医综述、
+    白癜风指南、焦虑障碍），用户看到的结论是"它引用了知识库"，而正文里一个
+    编号都没有。裁剪后点某枚小牌一定能落到列表里。
+
+    编号为什么必须重排：保留原槽位（如只剩 [6]）时，来源面板显示"6"而列表
+    只有一行，读者会以为还有 1–5 没展开；正文与列表也不再是同一套编号。
+    """
+    cited = set(cited_ids or ())
+    # 按**正文首次出现**的顺序排，不按原槽位。否则一条先引 [6]、后引 [3] 的答案
+    # 压实后会是 [1][2]，但来源面板第一行对应的是原来的第 6 条——读者按编号
+    # 顺着找，第一次看到的却是"3"，像中间漏了两条。
+    order: list[int] = []
+    for m in cite_mod.CITE_RE.finditer(answer or ""):
+        n = int(m.group(1))
+        if n in cited and n not in order:
+            order.append(n)
+    kept = [c for n in order for c in cits if c.n == n]
+    if not kept:
+        return answer, draft, []
+    remap = {c.n: i for i, c in enumerate(kept, start=1)}
+    if any(old != new for old, new in remap.items()):
+        answer = cite_mod.remap_cites(answer, remap)
+        # 两段式回退时前端显示的是草稿，编号也得跟着压实。
+        if draft:
+            draft = cite_mod.remap_cites(draft, remap)
+        kept = [replace(c, n=remap[c.n]) for c in kept]
+    return answer, draft, kept
 
 
 def _build_localized_pack(answer: str, draft: str, question: str,
@@ -1127,12 +1161,27 @@ def build_site(spec, state: Any) -> FastAPI:
             answer = tidy_answer("".join(acc))
             # [n1] → [1]：写坏的引用记号先还原，页面上的小牌才点得亮。
             answer = cite_mod.normalize_cites(answer)
+            # 模型还会把提示词里的占位符「[n]」原样吐出来。它既不是编号、也点不亮，
+            # 但句子本身往往真是资料里的——按句回填，对不上才删。
+            answer = cite_mod.resolve_placeholders(
+                answer, bundle.used_texts, [c.n for c in bundle.citations])
             if error and not answer:
                 yield _sse("error", {"message": error, "trace_id": trace_id})
                 return
 
             report = cite_mod.verify(answer, len(bundle.citations))
-            citations = [asdict(c) for c in bundle.citations]
+            # 下发的来源**只留答案真正引用到的那些**（见 _ground_citations）。
+            answer, draft, kept = _ground_citations(
+                answer, draft, bundle.citations, report.cited_ids)
+            if len(kept) != len(bundle.citations):
+                # 编号被压实 / 条目被裁掉，覆盖率和越界判定都按新条数重算
+                # （不重算的话 [6]→[1] 之后 n_context 还是 8，越界永远查不出）。
+                report = cite_mod.verify(answer, len(kept)) if kept else report
+            citations = [asdict(c) for c in kept]
+            # 一条都没引用 = 这答案是模型自己的知识，界面上不能挂"依据资料"。
+            # 检索分只说明"召回硬不硬"，不说明"答案用没用"——这两件事以前
+            # 被混成一个 evidence 字段，于是自我介绍类回答顶着"依据资料"。
+            shown_ev = grade if report.cited_ids else "none"
 
             # 译文不再在这里后台预热：改由 done 之后的 localized 事件同步产出
             # 并一次性推给前端（见下方）。预热与切语言请求撞车抢网关，是
@@ -1148,7 +1197,9 @@ def build_site(spec, state: Any) -> FastAPI:
                 "message_id": msg_id,
                 "invalid_ids": report.invalid_ids,
                 "loop_truncated": looped,
-                "evidence": grade,
+                "evidence": shown_ev,
+                # 保留下来、并且真的被正文引用到的槽位（已压实成 1..k）。
+                "cited_ids": report.cited_ids,
                 # 两段式下答案是否真的译成了目标语言。False = 下面这段是中文
                 # 原稿（翻译没成），前端据此提示"以下是原文，翻译未完成"。
                 # 草稿本身为空时整段两段式都没发生，这里必须是 None 而不是

@@ -24,6 +24,86 @@ def normalize_cites(text: str) -> str:
     return _CITE_TYPO_RE.sub(lambda m: f"[{m.group(1) or m.group(2)}]", text or "")
 
 
+# 模型把提示词里的占位符「[n]」原样抄进正文。这不是编号，_CITE_TYPO_RE 认不出
+# （它要求 n 后面跟数字），前端更认不出——于是整篇的"引用"变成一串方括号里的
+# 字母。2026-12-01 实测：一条 466 字的腹痛答案三处全是 `[n]`，界面上一个编号
+# 牌都不亮，来源面板却仍列着 8 条（问肚子疼，列的是子宫肌瘤、宫颈炎、敷贴）。
+# 用户看到的结论就是"这答案没引用资料，却挂着 8 条来源"。
+#
+# 只删占位是错的：那三句（血液大便检查、胃区敷贴、灌肠疗程）确实来自资料，
+# 删掉等于把真引用一起扔了。所以按**句子内容**回填：拿这句去掉占位后的
+# 3-gram 去撞每一条资料，撞得够多就认那条，撞不上才当通用知识删掉。
+_BARE_RE = re.compile(r"\[(?:[nN]|编号)\]")
+_WORDY = re.compile(r"[\W_]+", re.UNICODE)
+# 一句 20 字的中文约 18 个 3-gram，与来源共享 2 个约 11%。低于 10% 的
+# 重合基本是"同一批常用字"，不是同一件事。
+_BARE_MIN = 0.10
+# 回填时看的是占位符**前面**这一小段，不是整句：同一句里经常并排挂着两处
+# （「胃区敷贴……[n]，灌肠……[n]」），按整句匹配会让两处都指向同一个来源。
+_BARE_LOOKBACK = 32
+_BARE_LOOKAHEAD = 8
+
+
+def _grams(text: str, k: int = 3) -> set[str]:
+    s = _WORDY.sub("", text or "")
+    if len(s) < k:
+        return set()
+    return {s[i:i + k] for i in range(len(s) - k + 1)}
+
+
+def _overlap(sentence: str, source: str) -> tuple[float, int]:
+    """句子有多少比例的 3-gram 出现在这条资料里。分母取句子，不取资料——
+    资料是整块（几百字），拿它做分母永远接近 0，等于谁都匹配不上。"""
+    grams = _grams(sentence)
+    if not grams:
+        return 0.0, 0
+    hit = len(grams & _grams(source))
+    return hit / len(grams), hit
+
+
+def resolve_placeholders(text: str, sources: list[str],
+                         ns: list[int] | None = None) -> str:
+    """把正文里的裸占位 `[n]` 按内容换成真实编号；对不上的直接删掉。
+
+    `sources` 与 `ns` 一一对应（ns 缺省按 1..len 编号），必须是**装进上下文的
+    原文**而不是 160 字预览——预览只有开头一段，列表项里的细节全在后面。
+    """
+    if not text or not _BARE_RE.search(text) or not sources:
+        return text
+    nums = list(ns) if ns else list(range(1, len(sources) + 1))
+    out: list[str] = []
+    pos = 0
+    for m in _BARE_RE.finditer(text):
+        left = max(0, m.start() - _BARE_LOOKBACK)
+        right = min(len(text), m.end() + _BARE_LOOKAHEAD)
+        window = _BARE_RE.sub("", text[left:right])
+        best: int | None = None
+        best_score = 0.0
+        if len(window.strip()) >= 8:
+            for num, src in zip(nums, sources):
+                score, hit = _overlap(window, src)
+                if hit >= 2 and score > best_score:
+                    best, best_score = num, score
+        out.append(text[pos:m.start()])
+        out.append(f"[{best}]" if (best is not None and best_score >= _BARE_MIN) else "")
+        pos = m.end()
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def remap_cites(text: str, mapping: dict[int, int]) -> str:
+    """按 mapping 重排编号。裁剪来源列表后正文必须跟着改，否则 [6] 指向一个
+    已经不在列表里的槽位，点开什么都不会发生。mapping 里没有的编号保持原样
+    （调用方只对**被保留**的编号重排）。"""
+    if not text or not mapping:
+        return text
+    return CITE_RE.sub(
+        lambda m: (f"[{mapping[int(m.group(1))]}]"
+                   if int(m.group(1)) in mapping else m.group(0)),
+        text,
+    )
+
+
 SENT_SPLIT = re.compile(r"(?<=[。！？!?\n])")
 
 # 写在句号**之后**的引用标记。中文写作里「……适应症。[1]」才是最自然的写法，

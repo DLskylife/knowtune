@@ -623,6 +623,10 @@ body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
 .ev-badge.high { color: var(--ok); background: color-mix(in srgb, var(--ok) 8%, transparent); border-color: color-mix(in srgb, var(--ok) 22%, transparent); }
 .ev-badge.mid { color: var(--gold); background: var(--gold-soft); border-color: var(--gold-line); }
 .ev-badge.low { color: var(--warn); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 22%, transparent); }
+/* 一条资料来源都没用到：不涂色、不点灯，只留一行灰字。它既不是"好"也不是
+   "坏"，是"这段答案是模型自己的话"——颜色会替读者下判断。 */
+.ev-badge.none { color: var(--ink-3); background: transparent; border-color: var(--line); }
+.ev-badge.none::before { display: none; }
 
 .thinking {
   display: inline-flex; align-items: center; gap: 7px;

@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.77";
+window.SITE_BUILD = "1.7.78";
 
 /* 绝大多数调用传的是 id（"readerBody"），但阅读器要按 data-seq 找节点，
    传的是选择器串。只吃 getElementById 的话，带空格的串永远返回 null——
@@ -189,6 +189,7 @@ const T = {
       high: "مەنبەگە ئاساسەن",
       mid: "مەنبە ئاساس قىلىندى",
       low: "مەنبە يېتەرسىز · ئادەتتىكى بىلىم",
+      none: "مەنبە ئىشلىتىلمىدى",
     },
   },
   zh: {
@@ -313,7 +314,8 @@ const T = {
     chip: (src, dst) =>
       `${LANG_LABEL.zh[src] || src}资料 · ${LANG_LABEL.zh[dst] || dst}作答`,
     stamp: (lang) => `${LANG_LABEL.zh[lang] || lang}作答`,
-    ev: { high: "依据资料", mid: "资料为主", low: "资料不足 · 含通用知识" },
+    ev: { high: "依据资料", mid: "资料为主", low: "资料不足 · 含通用知识",
+      none: "未引用资料" },
   },
   en: {
     searching: "Searching & reranking…", thinking: "Writing answer…",
@@ -410,7 +412,8 @@ const T = {
     chip: (src, dst) =>
       `${LANG_LABEL.en[src] || src} sources · answer in ${LANG_LABEL.en[dst] || dst}`,
     stamp: (lang) => `answered in ${LANG_LABEL.en[lang] || lang}`,
-    ev: { high: "From sources", mid: "Mostly from sources", low: "Sources thin · general knowledge" },
+    ev: { high: "From sources", mid: "Mostly from sources", low: "Sources thin · general knowledge",
+      none: "No sources used" },
     loopCut: "Answer was cut short because it started repeating.",
     trFailed: "Your question could not be translated; it was searched as-is.",
     rawFallback: "Translation did not finish; the text below is the original.",
