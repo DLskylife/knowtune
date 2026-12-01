@@ -31,8 +31,9 @@ try:
         print("服务 180 秒未就绪", flush=True)
         sys.exit(1)
     # 端口 200 只说明 HTTP 起来了。嵌入模型 + 向量矩阵 + 重排模型还要 40~70 秒，
-    # 这期间 /api/ask 会回 "知识库还没准备好"。不等就直接测，测到的全是假失败。
-    time.sleep(75)
+    # 2026-11-29 扩库到 76 篇后重建索引更久（实测超过 90 秒）。等待期间
+    # /api/ask 会回 "知识库还没准备好"，不等就直接测，测到的全是假失败。
+    time.sleep(120)
     print("知识库预热完成", flush=True)
     sys.argv = [target]
     runpy.run_path(str(ROOT / target), run_name="__main__")

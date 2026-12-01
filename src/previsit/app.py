@@ -113,6 +113,11 @@ def build_translator(pv: dict[str, Any], main_llm: Any) -> Any:
     白等一次超时），翻译链不行——它失败一次的代价是患者这一轮直接看不到回答，
     下一句必须重新试。"""
     provider = str(pv.get("translator_provider") or "").strip()
+    # 翻译链没显式指定端点时必须跟随主问答的端点。2026-12-01 之前这里清成空串，
+    # 网关收到空 provider 直接 400「端点「（空）」不存在」——所有未命中缓存的新
+    # 文本一条都翻不出来，而缓存命中的旧文本照常返回，于是表现为"每次只有一部分
+    # 是维语"，极难定位。
+    main_provider = str(pv.get("provider") or "").strip()
     # 小牛翻译走它自己的 HTTP API（OpenAI 兼容网关接不了）：有 key 就直接用，
     # 没有就回退到网关链——总比整条翻译链空着强。
     if provider == "niutrans":
@@ -128,29 +133,37 @@ def build_translator(pv: dict[str, Any], main_llm: Any) -> Any:
             if base:
                 return TranslatorChain([
                     primary,
-                    GatewayLLM(base, provider="", model="deepseek-v4.1-flash-1017",
+                    GatewayLLM(base, provider=main_provider,
+                               model=(str(pv.get("model") or "").strip()
+                                      or "deepseek-v4.1-flash-1017"),
                                timeout_s=20.0, retry_after=0.0),
                 ])
             return primary
         # 没拿到 key：不要带着 `niutrans` 这个网关不认识的端点名去请求——
         # 那会返回「端点 niutrans 不存在」，把"密钥没接进来"伪装成配置写错。
-        # 干净地退回网关默认后端，翻译继续可用（只是模型换回 DeepSeek）。
-        provider = ""
+        # 干净地退回主问答的端点，翻译继续可用（只是模型换回 DeepSeek）。
+        provider = main_provider
     base = getattr(main_llm, "base_url", "") or gateway_url(pv)
     if not base:
         return None
     model = (str(pv.get("translator_model") or "").strip()
              or os.environ.get("PREVISIT_TRANSLATOR_MODEL")
+             # 跟随主问答的模型：它一定是这个端点上跑通过的组合，
+             # 比硬编码一个跨端点的模型名可靠（硅基流动与百炼命名不同）。
+             or str(pv.get("model") or "").strip()
              or "deepseek-ai/DeepSeek-V4.1-Flash")
     try:
-        clients = [GatewayLLM(base, provider=provider, model=model,
-                              timeout_s=20.0, retry_after=0.0)]
+        clients = [GatewayLLM(base, provider=provider or main_provider,
+                              model=model, timeout_s=20.0, retry_after=0.0)]
         # 兜底必须给一个**真实存在的模型名**。以前这里传 model=""，让网关自己挑
         # 默认模型——实测网关在没带 provider 头时模型列表是空的，于是拼成
         # 「端点（空）」，每次都 400。这条兜底从来没成功过一次，只会白等 20 秒
         # 再把「端点（空）不存在」这个假错误报给前端，掩盖掉主模型真正的失败。
+        # 兜底二阶只在显式配了 `PREVISIT_TRANSLATOR_FALLBACK_MODEL` 时启用。
+        # 早先默认硬编码一个跨端点的模型名（硅基流动命名），在百炼端点上是
+        # 「模型不存在」，主客户端一失败就白等一轮再报一个假错误。
         fallback_model = (os.environ.get("PREVISIT_TRANSLATOR_FALLBACK_MODEL")
-                          or "deepseek-ai/DeepSeek-V4.1-Flash").strip()
+                          or "").strip()
         if provider and fallback_model and fallback_model != model:
             clients.append(GatewayLLM(base, provider=provider,
                                       model=fallback_model,
