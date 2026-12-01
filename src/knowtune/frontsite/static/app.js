@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.72";
+window.SITE_BUILD = "1.7.73";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -2145,7 +2145,10 @@ function applyViewCopy() {
     $("disclaimer").textContent = c.disclaimer || "";
   }
   // "中文资料 · 维语作答"讲的是知识库检索那条链路，预问诊不沾边，藏掉。
-  $("toolChip").style.visibility = pvOn ? "hidden" : "";
+  // 预问诊不读知识库，那颗「资料·作答语言」胶囊在这里没有话可说。用
+  // display:none 而不是 visibility:hidden——后者留着宽度，"维语输入"会被
+  // 推到输入框中间，左边空出一大块，看着像错位。
+  $("toolChip").style.display = pvOn ? "none" : "";
   // 预问诊不列历史（它的会话不在本地存档里），但侧栏不能空着：
   // 那一行标题改成「重新开始」，旁边的 + 就是开一场新对话。
   $("sideHist").hidden = false;

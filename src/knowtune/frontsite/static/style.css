@@ -731,7 +731,7 @@ body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
 .box {
   max-width: var(--col); margin: 0 auto;
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--r-xl); padding: 12px 12px 10px 18px;
+  border-radius: var(--r-xl); padding: 14px 14px 11px 20px;
   box-shadow: var(--shadow);
   transition: border-color .16s, box-shadow .16s;
 }
@@ -741,20 +741,24 @@ body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
 }
 #q {
   display: block; width: 100%; resize: none; border: none; outline: none;
-  background: transparent; padding: 2px 0 8px;
+  background: transparent; padding: 1px 0 8px;
   font: inherit; font-size: 16px; line-height: 1.7;
-  color: var(--ink); max-height: 176px; min-height: 48px;
+  color: var(--ink); max-height: 176px; min-height: 32px;
+  caret-color: var(--acc);
 }
-#q::placeholder { color: var(--ink-3); opacity: .9; }
+/* 占位文字原来压到 90% 透明，落在米色卡上只剩一层灰雾，读起来像禁用态。
+   不透明度拉满，靠色阶（ink-3）和正文字区分层级就够。 */
+#q::placeholder { color: var(--ink-3); opacity: 1; }
 
-.box-foot { display: flex; align-items: center; gap: 7px; min-height: 30px; }
+.box-foot { display: flex; align-items: center; gap: 7px; min-height: 34px; }
 .box-foot .grow { flex: 1; }
 /* 两颗胶囊：左边是"资料/作答语言"的说明，右边是维语输入。
-   和参考界面底部那两颗功能键同高、同圆角、同灰度——它们都是次要动作。 */
+   和参考界面底部那两颗功能键同高、同圆角、同灰度——它们都是次要动作。
+   底色与卡片太接近时胶囊会糊成一片，所以给一道极细的边定形。 */
 .tool, .kb-btn {
   display: inline-flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 11px; flex: none;
-  border: 1px solid transparent; border-radius: 999px;
+  border: 1px solid var(--line); border-radius: 999px;
   background: var(--surface-2); color: var(--ink-2);
   font: inherit; font-size: 12px; line-height: 1;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -773,14 +777,15 @@ body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
 .kb-btn:hover { background: var(--surface-3); color: var(--ink); }
 .kb-btn.on { background: var(--acc-soft); color: var(--acc); }
 
-/* 发送键：圆形箭头。禁用时是一颗浅灰实心圆——参考界面里"还不能发"
-   就是一个明确的灰块，不是半透明，也不是藏起来。 */
+/* 发送键：圆形箭头。空输入时别做成"和卡片同色的浅灰实心圆"——那块灰在
+   暖纸底上几乎看不见，看着更像按钮坏了；改成一道描边空心圆，先把位置立住，
+   有字再点亮成绿色实心，状态一眼可辨。 */
 .send {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; padding: 0;
   background: var(--acc); color: #fff; border: none; border-radius: 50%;
   cursor: pointer;
-  transition: background .14s, transform .1s, opacity .14s;
+  transition: background .14s, transform .1s, opacity .14s, box-shadow .14s;
 }
 .send svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
 .send .ico-stop { display: none; fill: currentColor; stroke: none; }
@@ -789,8 +794,10 @@ body { overflow: hidden; }   /* 整页不滚，只有 .chat 滚 */
 .send:hover:not(:disabled) { background: var(--acc-2); }
 .send:active:not(:disabled) { transform: scale(.94); }
 .send:disabled {
-  background: var(--surface-3);
-  color: var(--ink-4); cursor: default;
+  background: transparent;
+  color: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: default;
 }
 /* 生成中：按钮变成"停止"，用砖红区分——同一个位置换了两件事 */
 .send.stopping { background: var(--warn); }
@@ -1222,11 +1229,13 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
 .send {
   background: linear-gradient(160deg, #12795a, #0a523d);
   box-shadow: 0 6px 14px rgba(10, 82, 61, .28);
-  transition: transform .14s, box-shadow .14s, filter .14s;
+  transition: transform .14s, box-shadow .14s, filter .14s, background .14s, color .14s;
 }
 .send:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
-.send:disabled { background: var(--surface-3); box-shadow: none; }
-.tool, .kb-btn { background: var(--surface-2); border-color: transparent; }
+/* 空态不挂绿色投影：一颗带投影的空心圆会被读成"可点的主按钮" */
+.send:disabled { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.tool, .kb-btn { background: var(--surface-2); border-color: var(--line); }
+.kb-btn.on { border-color: var(--acc-line); }
 .composer { background: linear-gradient(180deg, rgba(251, 248, 241, 0), var(--bg) 42%); }
 
 /* 消息：答案用卡片分层；用户气泡换暖沙色，和整体纸感一致 */
