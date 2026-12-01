@@ -1,0 +1,17 @@
+{
+	"folders": [
+		{
+			"path": "../../.."
+		},
+		{
+			"name": "leetcode",
+			"path": "../../../../../leetcode"
+		},
+		{
+			"path": "../../../../../STM32Project/FryPi/1.hardware"
+		}
+	],
+	"settings": {
+		"stm32cube-ide-clangd.path": "cube"
+	}
+}

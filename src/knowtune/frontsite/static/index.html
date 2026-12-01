@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>ئۇيغۇر تېبابىتى بىلىم سوئال-جاۋاب سىستېمىسى</title>
-<link rel="stylesheet" href="/style.css?v=1.7.70">
+<link rel="stylesheet" href="/style.css?v=1.7.72">
 <link rel="icon" href="data:,">
 <script>
   /*
@@ -16,7 +16,7 @@
    * 版本」，不是「刷过一次」——早先写死 "1"，第一次升级刷过之后，后面
    * 每次升级都被这枚标记挡住，浏览器一直跑旧 JS，界面修了也看不见。
    */
-  window.SITE_REQ_BUILD = "1.7.70";
+  window.SITE_REQ_BUILD = "1.7.72";
   addEventListener("load", function () {
     if (window.SITE_BUILD === window.SITE_REQ_BUILD) return;
     const key = "knowtune.site.reloaded";
@@ -107,8 +107,8 @@
         <!-- 首屏封面：内容按板块由 renderFeat() 现画。
              以前这里是写死的一张共用卡条（古籍溯源 / 体质自测 / 预问诊），
              三个板块看到的是同一套——进古籍栏照样被推「预问诊」，点「古籍
-             溯源」又跳去另一个库，用户分不清自己在哪一栏。拆开之后：
-             维医栏只挂本栏功能，古籍栏直接把书目铺出来按书溯源。 -->
+             溯源」又跳去另一个库，用户分不清自己在哪一栏。现在只有维医栏
+             挂卡，古籍栏用左侧「浏览古籍」、预问诊用开场气泡，不再重复入口。 -->
         <div class="feat" id="feat"></div>
       </div>
       <div class="msgs" id="msgs"></div>
@@ -255,6 +255,6 @@
     </footer>
   </section>
 </div>
-<script src="/app.js?v=1.7.70"></script>
+<script src="/app.js?v=1.7.72"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.70";
+window.SITE_BUILD = "1.7.72";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -107,9 +107,6 @@ const T = {
     quizBtn: "مىزاج سىناش",
     eyebrow: "ئۇيغۇر تېبابىتى · قوش تىللىق سورا-جاۋاب",
     featClassicD: "ئەسلى تېكىست ۋە نەقىل مەنبەسى",
-    // 古籍栏封面：一张卡就是一本原典，点开从第一段读起
-    coverChunks: (n) => `${n} پارچە ئەسلى تېكىست`,
-    coverNoBooks: "قەدىمكى كىتاب ئامبىرىغا تېخى مەزمۇن كىرگۈزۈلمىدى.",
     featQuizT: "مىزاج سىناش",
     featQuizD: "تۆت خىل مىزاج ۋە پەرھىز تەكلىپلىرى",
     featPvT: "ئالدىن مەسلىھەت",
@@ -238,9 +235,6 @@ const T = {
     quizBtn: "体质自测",
     eyebrow: "维吾尔医药 · 双语知识问答",
     featClassicD: "查原典、看引文出处",
-    // 古籍栏封面：一张卡就是一本原典，点开从第一段读起
-    coverChunks: (n) => `${n} 段原文`,
-    coverNoBooks: "古籍库还没有导入内容。",
     featQuizT: "体质自测",
     featQuizD: "四体液倾向与调养建议",
     featPvT: "预问诊",
@@ -347,9 +341,6 @@ const T = {
     quizBtn: "Temperament quiz",
     eyebrow: "Uyghur medicine · Bilingual Q&A",
     featClassicD: "Read originals, trace citations",
-    // 古籍栏封面：一张卡就是一本原典，点开从第一段读起
-    coverChunks: (n) => `${n} passages`,
-    coverNoBooks: "No classical texts have been imported yet.",
     featQuizT: "Temperament quiz",
     featQuizD: "Four humours & regimen tips",
     featPvT: "Pre-consultation",
@@ -897,25 +888,23 @@ $("q").addEventListener("keydown", (e) => {
 });
 /* ------------------------------------------------------------ 首屏封面
 
-   每个板块的首屏只挂自己的功能，不再共用一套卡：
+   封面只回答"这一栏能干什么"，不重复已经摆在明面上的入口：
      med     体质自测 / 预问诊（都是临床侧，留在本栏）
-     classic 古籍书目——点一本就从它的第一段进阅读器，按书溯源
+     classic 不挂卡——左侧「浏览古籍」就是入口
      pv      有开场气泡，不挂卡
-   以前三张卡写死在同一块欢迎区里：在古籍栏看到的是「预问诊」，在维医栏
-   点「古籍溯源」又被甩去另一个库——封面和栏目对不上，用户分不清自己在哪。
-   拆开后封面只回答"这一栏能干什么"。 */
+   以前三张卡写死在同一块欢迎区里：在古籍栏看到的是「预问诊」，点「古籍
+   溯源」又被甩去另一个库——封面和栏目对不上，用户分不清自己在哪。拆开后
+   只留真正需要说明的板块。 */
 
 const FEAT_ICONS = {
   // 心形：体质自测
   quiz: `<svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A3.5 3.5 0 0 1 12 7a3.5 3.5 0 0 1 7 3.5C19 15.6 12 20 12 20Z"/></svg>`,
   // 对话：预问诊
   pv: `<svg viewBox="0 0 24 24"><path d="M4.5 6.5h15v9h-8l-4 3v-3h-3Z"/><path d="M8 10h8M8 12.8h5"/></svg>`,
-  // 翻开的书：古籍书目
-  book: `<svg viewBox="0 0 24 24"><path d="M4 5.5c3.2-1.2 5.6-1.2 8 0 2.4-1.2 4.8-1.2 8 0v13c-3.2-1.2-5.6-1.2-8 0-2.4-1.2-4.8-1.2-8 0Z"/><path d="M12 5.5v13"/></svg>`,
 };
 
-/* 书目名带着导入时的文件尾巴（`本草纲目-古籍典藏-luckclub.pdf`）。封面是
-   用户看的第一眼，挂一串文件后缀等于没做封面；阅读器目录同理。 */
+/* 书目名带着导入时的文件尾巴（`本草纲目-古籍典藏-luckclub.pdf`）。目录与
+   阅读器标题直接甩这串后缀等于没读书名，统一在这里削掉。 */
 function bookTitle(s) {
   return String(s || "")
     .replace(/\.pdf$/i, "")
@@ -930,45 +919,25 @@ function featCard(kind, icon, title, desc, attrs) {
     + `<small>${esc(desc || "")}</small></span></button>`;
 }
 
-let featToken = 0;
-
-async function renderFeat(force) {
+function renderFeat(force) {
   const box = $("feat");
   if (!box) return;
-  // 板块和界面语言都没变就不重画：applyLang 与 applyViewCopy 都会调到这里，
-  // 不加这道闸，切一次语言要白跑两遍（古籍书目还会多请求一次）。
+  // 板块和界面语言都没变就不重画：applyLang 与 applyViewCopy 都会调到这里。
   const stamp = view + "|" + uiLang;
   if (!force && box.dataset.stamp === stamp) return;
   box.dataset.stamp = stamp;
-  const token = ++featToken;
 
-  if (view === "pv") {           // 预问诊用开场气泡，不需要封面卡
+  // 只给维医栏挂卡。古籍栏的入口已经摆在左侧（浏览古籍），预问诊有开场气泡；
+  // 封面再把同一个入口画一遍，只是多一层要点的地方。
+  if (view !== "med") {
     box.hidden = true;
     box.innerHTML = "";
-    box.classList.remove("is-books", "is-duo");
+    box.classList.remove("is-duo");
     return;
   }
   box.hidden = false;
-  // 维医栏只有两张卡，三栏网格会空出一格，看着像少了一张；古籍栏是书目墙。
-  box.classList.toggle("is-books", view === "classic");
-  box.classList.toggle("is-duo", view !== "classic");
-
-  if (view === "classic") {
-    const docs = await loadReaderDocs();
-    // 等书目的时候用户可能已经切走或换了语言：这张卡不该落到新板块上。
-    if (token !== featToken || view !== "classic") return;
-    const books = (docs || []).filter((d) => d && d.first_chunk);
-    if (!books.length) {
-      box.innerHTML = `<p class="feat-empty" dir="auto">${esc(t.coverNoBooks || "")}</p>`;
-      return;
-    }
-    box.innerHTML = books.map((d) => featCard(
-      "book", FEAT_ICONS.book, bookTitle(d.title),
-      (t.coverChunks ? t.coverChunks(d.chunks || 0) : `${d.chunks || 0} 段`),
-      ` data-chunk="${esc(d.first_chunk)}"`)).join("");
-    return;
-  }
-
+  // 两张卡不是三张：三栏网格会空出一格，看着像少了一张。
+  box.classList.add("is-duo");
   box.innerHTML = featCard("quiz", FEAT_ICONS.quiz, t.featQuizT, t.featQuizD)
     + featCard("pv", FEAT_ICONS.pv, t.featPvT, t.featPvD);
 }
@@ -979,11 +948,6 @@ $("feat").addEventListener("click", (e) => {
   const kind = btn.dataset.feat;
   if (kind === "quiz") openQuiz();
   else if (kind === "pv") switchView("pv");
-  // 书卡：直接在阅读器里打开这本古籍的第一段，不再"跳到古籍栏再点一次"。
-  else if (kind === "book") {
-    const id = Number(btn.dataset.chunk);
-    if (id) openReader(id);
-  }
 });
 
 $("btnNewChat").onclick = () => (view === "pv" ? pvReset() : newSession());
@@ -2087,6 +2051,19 @@ function renderSideHead() {
   const meta = $("sideMeta");
   if (!name || !meta || !info) return;
   name.dir = "auto";
+  // 「浏览古籍」只在古籍栏、且古籍库里确实有资料时出现。这段必须放在下面
+  // pv 的早退之前：以前它跟在 meta 之后，从古籍栏切到预问诊会直接 return，
+  // 按钮就留在侧栏上——而它指向古籍库，点一下把人从预问诊拽走。
+  const browse = $("btnBrowse");
+  if (browse) {
+    const cls = (info.corpora && info.corpora.classic) || {};
+    const on = view === "classic" && !!cls.available;
+    browse.hidden = !on;
+    if (on) {
+      browse.textContent = t.readerBrowse || "";
+      browse.title = t.readerBrowse || "";
+    }
+  }
   if (view === "pv") {
     // 名字跟着板块走，不能还挂库名：副标题换成了「症状采集」、标题仍是
     // 「维医知识问答」，用户只会以为切换没生效。
@@ -2115,16 +2092,6 @@ function renderSideHead() {
   const docs = Number.isFinite(cur.docs) ? cur.docs : (info.docs || 0);
   const chunks = Number.isFinite(cur.chunks) ? cur.chunks : (info.chunks || 0);
   meta.textContent = t.stat(docs, chunks);
-  // 古籍板块多一个「浏览古籍」入口：只在这个板块、且库里确实有资料时出现。
-  const browse = $("btnBrowse");
-  if (browse) {
-    const on = view === "classic" && !!cur.available;
-    browse.hidden = !on;
-    if (on) {
-      browse.textContent = t.readerBrowse || "";
-      browse.title = t.readerBrowse || "";
-    }
-  }
   // 预问诊小结按钮：只有预问诊板卡、并且已经开场时才出现。
   const sumBtn = $("btnPvSum");
   if (sumBtn) {

@@ -1283,7 +1283,7 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
   .chip, .nav-item, .send, .src-item { transition: none !important; }
 }
 
-/* 空态能力入口条：三张卡分别进古籍溯源 / 体质自测 / 预问诊 */
+/* 空态能力入口条：维医栏两张卡分别进体质自测 / 预问诊 */
 .feat {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px; max-width: 660px; margin: 30px auto 0; text-align: start;
@@ -1296,14 +1296,8 @@ html[lang="ug"] .lang-switch button { font-size: 13.5px; }
   text-align: start; transition: border-color .16s, transform .16s, box-shadow .16s;
 }
 .feat-card:hover { border-color: var(--acc-line); transform: translateY(-2px); box-shadow: var(--shadow); }
-/* 古籍栏的封面是书目墙：三栏挤不下五本书，改成按 190px 自动铺 */
-.feat.is-books { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); max-width: 860px; }
 /* 维医栏只有两张卡：按三栏摆会空出一格，收成两栏居中 */
 .feat.is-duo { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 470px; }
-.feat-empty {
-  grid-column: 1 / -1; margin: 2px 0 0; font-size: 12.5px;
-  color: var(--ink-3); text-align: center; line-height: 1.7;
-}
 .feat-ico {
   width: 34px; height: 34px; border-radius: 10px; flex: none;
   display: grid; place-items: center;
