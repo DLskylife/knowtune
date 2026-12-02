@@ -22,7 +22,7 @@
 
 /* 构建号：和 index.html 里那份必须一致，不一致说明浏览器拿的是旧 JS，
    页面加载完会强制换一次（见 index.html 里的自检脚本）。 */
-window.SITE_BUILD = "1.7.78";
+window.SITE_BUILD = "1.7.79";
 
 /* 绝大多数调用传的是 id（"readerBody"），但阅读器要按 data-seq 找节点，
    传的是选择器串。只吃 getElementById 的话，带空格的串永远返回 null——
@@ -450,6 +450,45 @@ document.body.dataset.view = view;
 /* pv.gen 是"这一场问诊的代号"。开诊/「+」重开都会 ++，谁回来的响应代号对不上
    就丢掉——否则被顶掉的那次开场白会在几秒后落地，画进刚重开的新会话里。 */
 let pv = { sid: null, busy: false, turns: [], gen: 0 };
+// 小结数据提前声明：boot() 在同步阶段就会调 pvReset，那里要清它。
+let pvSumData = null;
+
+/* 预问诊的会话 id 和就诊小结都存在本地：刷新页面不该把一场正在进行的
+   问诊清空，也不该让刚生成的小结一关就没。后端 /session/{sid} 有完整
+   流水存档，所以这里只记 id，正文回后端取，避免 localStorage 存两份。 */
+const PV_SID_KEY = "knowtune.site.pv.sid";
+const PV_SUM_KEY = "knowtune.site.pv.summary";
+const PV_SUM_SID_KEY = "knowtune.site.pv.summary.sid";
+
+function pvLoadSid() {
+  try { return localStorage.getItem(PV_SID_KEY) || null; } catch { return null; }
+}
+function pvSaveSid(sid) {
+  try {
+    if (sid) localStorage.setItem(PV_SID_KEY, sid);
+    else localStorage.removeItem(PV_SID_KEY);
+  } catch { /* 隐私模式：仍能用，只是刷新后回不到这一场 */ }
+}
+function pvLoadSum(sid) {
+  try {
+    if (!sid || localStorage.getItem(PV_SUM_SID_KEY) !== sid) return null;
+    const s = JSON.parse(localStorage.getItem(PV_SUM_KEY) || "null");
+    return s && typeof s === "object" ? s : null;
+  } catch { return null; }
+}
+function pvSaveSum(sid, summary) {
+  try {
+    if (!sid || !summary) return;
+    localStorage.setItem(PV_SUM_SID_KEY, sid);
+    localStorage.setItem(PV_SUM_KEY, JSON.stringify(summary));
+  } catch { /* 配额满：小结只在内存里，关掉重开需重新生成 */ }
+}
+function pvClearSum() {
+  try {
+    localStorage.removeItem(PV_SUM_KEY);
+    localStorage.removeItem(PV_SUM_SID_KEY);
+  } catch { /* 忽略 */ }
+}
 
 const LANG_NAME = { ug: "ئۇيغۇرچە", zh: "中文", en: "English" };
 
@@ -2654,9 +2693,13 @@ async function pvPost(path, body) {
    一样写在 T 里，点开就有、切语言立刻跟着变。以前是进页面就 POST /start、
    让模型现说第一句，再翻译一遍——患者看到的是一个空白页加"正在准备…"，
    而那句话本来就是固定的。 */
-function pvReset() {
+function pvReset(keepLocal) {
   pv.gen++;                      // 这一场的代号：在途的旧响应一律作废
+  const savedSid = pv.sid || pvLoadSid();
   pv.sid = null;
+  // 刷新恢复时只清内存、留本地存档；用户主动点「重新开始」才真的清掉。
+  if (!keepLocal) { pvSaveSid(null); pvClearSum(); }
+  pvSumData = null;
   pv.busy = false;
   pv.turns = [];
   $("pvMsgs").innerHTML = "";
@@ -2669,12 +2712,45 @@ function pvReset() {
   if ($("pvSum")) pvSumShow(false);
 }
 
+/* 刷新后接回上次那场问诊。后端有完整流水，这里只拿存下来的 sid 去取；
+   取不到（会话过期、后端重启）就安静地开一场新的，不给用户报错。 */
+async function pvRestore(savedSid) {
+  const sid = savedSid || pvLoadSid();
+  if (!sid || $("pvMsgs").children.length > 1) return;
+  try {
+    const d = await pvGet("/api/previsit/session/" + encodeURIComponent(sid));
+    if (d && d.session_id && (d.turns || []).length) {
+      pv.sid = d.session_id;
+      pv.turns = d.turns || [];
+      pvSaveSid(pv.sid);
+      pvRender(d);
+      const cached = pvLoadSum(pv.sid);
+      if (cached && cached.__lang === uiLang
+          && cached.__turns === (pv.turns || []).length) {
+        pvSumData = cached;
+        pvSumPaint();
+      }
+    }
+  } catch {
+    // 会话过期或后端重启：存档已经没用了，清掉，免得每次刷新都白取一次。
+    pvSaveSid(null);
+  }
+}
+
+function pvGet(path) {
+  return fetch(PV_ROOT + path, { headers: { "Accept": "application/json" } })
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+}
+
 function enterPv() {
   // 已经有会话（切走又切回来）就保持原样，不重开——重开等于把刚说过的
   // 症状全丢了，而用户只是想回来看一眼。语言不参与这个判断了：切语言只是
   // 重画气泡（和另外两个板块一致），会话本身不动。
   if ($("pvMsgs").children.length) { pvLocalize(); scrollToBottom(); return; }
-  pvReset();
+  // 首屏这一步是刷新恢复，不是用户主动重开：清内存但保留本地存档。
+  const saved = pvLoadSid();
+  pvReset(true);
+  if (saved) pvRestore(saved);   // 有存档就异步接回，没存档就停在新对话
 }
 
 /* 患者的这一句先上屏：等后端那几秒里输入框已经清空，不给回显的话
@@ -2775,9 +2851,14 @@ async function pvSend(text) {
 
 function pvApply(d) {
   if (!d) return;
-  if (d.session_id) pv.sid = d.session_id;
+  if (d.session_id) { pv.sid = d.session_id; pvSaveSid(pv.sid); }
   pv.turns = d.turns || [];
   pvRender(d);
+  // 话题变了，旧小结不再对应这段对话，本地那份也一起作废。
+  if (pvSumData && pvSumData.__turns !== pv.turns.length) {
+    pvSumData = null;
+    pvClearSum();
+  }
 }
 
 /* 切到维语时，把还缺维语版本的那几条交给后端翻译（翻一次就写库，下次切换
@@ -2907,8 +2988,6 @@ function pvRender(d) {
    预问诊的产物，不是聊天流水的一部分：生成一次、可复制带走，关掉不丢。
    字段由后端约束（chief/duration/…/urgency），前端只负责画和翻译。 */
 
-let pvSumData = null;
-
 function pvSumShow(on) {
   const box = $("pvSum");
   if (!box) return;
@@ -2975,7 +3054,22 @@ function pvSumPaint() {
   $("pvSumCopy").disabled = false;
 }
 
-async function pvSumOpen() {
+/* 点「就诊小结」先看本地有没有这一场的小结。有就直接画——生成一份要十几秒，
+   关掉面板再点一次不该让人再等一遍。只有「重新生成」才真的打模型。 */
+function pvSumOpen() {
+  if (!pv.sid) return;
+  const cached = pvLoadSum(pv.sid);
+  // 小结是按生成时的界面语言写的；换语言后缓存不能用，重新生成一份。
+  if (cached && cached.__lang === uiLang && cached.__turns === (pv.turns || []).length) {
+    pvSumData = cached;
+    pvSumShow(true);
+    pvSumPaint();
+    return;
+  }
+  pvSumGenerate();
+}
+
+async function pvSumGenerate() {
   if (!pv.sid) return;
   pvSumShow(true);
   pvSumData = null;
@@ -2989,6 +3083,10 @@ async function pvSumOpen() {
     const d = await pvPost("/api/previsit/summary",
       { session_id: pv.sid, ui_lang: uiLang });
     pvSumData = d.summary || {};
+    // 记下生成时的对话轮数：之后又聊了几轮，旧小结就自动作废。
+    pvSumData.__turns = (pv.turns || []).length;
+    pvSumData.__lang = uiLang;
+    pvSaveSum(pv.sid, pvSumData);
     pvSumPaint();
   } catch (err) {
     $("pvSumBody").textContent = t.srvErr || "…";
@@ -3023,7 +3121,7 @@ if ($("btnPvSum")) {
       pvSumShow(false);
     }
   });
-  $("pvSumAgain").onclick = pvSumOpen;
+  $("pvSumAgain").onclick = () => { pvClearSum(); pvSumGenerate(); };
   $("pvSumCopy").onclick = async () => {
     try {
       await navigator.clipboard.writeText(pvSumCopyText());
