@@ -1,0 +1,54 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>古籍知识问答：独立语料的检索与引用</Text>
+  <Text style={{ fontSize: 15, color: '#4A73A8', marginTop: 6 }}>知识问答 B · 古籍　——　沿用同一链路，检索范围限定为经典原文</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 10 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 40, marginTop: 16, width: 1160 }}>
+    <Box style={{ width: 600, flexDirection: 'column' }}>
+      <Box style={{ width: 600, height: 420, border: '1px solid #D3DBE5', borderRadius: 8, overflow: 'hidden', background: '#F7F4EC' }}>
+        <Image src="assets/shot_classic.png" style={{ width: 600, height: 420, objectFit: 'cover' }} />
+      </Box>
+      <Text style={{ fontSize: 14, color: '#8A93A0', marginTop: 10 }}>示例「古籍里头疼怎么治？」的真实回答，引用编号可回到原文段落。</Text>
+    </Box>
+
+    <Box style={{ width: 520, flexDirection: 'column', gap: 14 }}>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>01</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>独立语料库</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>5 部经典、1,120 段单独成库，与维医库物理隔离，不混入现代诊疗规范。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>02</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>引用回溯</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>分段与编号机制与上一页一致，点击可定位到具体章节段落。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>03</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>术语保留原文</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>方药、穴位、剂量照原文呈现，不做现代化改写，并提示须由医师把关。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>04</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>古籍阅读（附属功能）</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>左侧「浏览古籍」进入整本连载阅读，按段续读并记录位置；主线仍为问答。</Text>
+        </Box>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ marginTop: 16, width: 1160, background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '11px 16px' }}>
+    <Text style={{ fontSize: 16, color: '#1A3358', lineHeight: 1.5 }}>两页对照可见：检索与生成链路相同，答案质量取决于语料，而非代码。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>03 前台板块　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>14</Text>
+  </Box>
+</Slide>

@@ -1,0 +1,52 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>站点、对话与首页：配置、验证与监控</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 12 }} />
+  <Text style={{ fontSize: 16, color: '#4A5361', marginTop: 12, lineHeight: 1.5 }}>这三页不产出语料，但决定前台按什么规则作答、链路是否通畅、服务是否健康。</Text>
+
+  <Box style={{ flexDirection: 'row', gap: 26, marginTop: 24, width: 1160 }}>
+    <Box style={{ width: 369, height: 372, background: '#F7F9FC', borderTop: '4px solid #1A3358', padding: '22px 22px' }}>
+      <Box style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#1A3358' }}>站点</Text>
+        <Text style={{ fontSize: 14, color: '#4A73A8', fontWeight: 'bold', marginLeft: 10 }}>前台配置</Text>
+      </Box>
+      <Box style={{ flexDirection: 'column', gap: 14, marginTop: 18 }}>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>实例绑定</Text>　维医、古籍、预问诊三个实例，各绑一套知识库与生成模型。</Text>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>回答行为</Text>　拒答阈值、温度、带几轮历史，按站点主库存一份，前台与调试台共用。</Text>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>提示词版本</Text>　按实例分别维护，改完即时生效，不必重启服务。</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ width: 369, height: 372, background: '#F7F9FC', borderTop: '4px solid #2C5A95', padding: '22px 22px' }}>
+      <Box style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#1A3358' }}>对话</Text>
+        <Text style={{ fontSize: 14, color: '#4A73A8', fontWeight: 'bold', marginLeft: 10 }}>链路验证</Text>
+      </Box>
+      <Box style={{ flexDirection: 'column', gap: 14, marginTop: 18 }}>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>分段耗时</Text>　检索、精排、生成分开计时，慢在哪一步直接看得到。</Text>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>召回排名</Text>　向量与 BM25 两路候选、融合后的顺序逐条列出，可核对是否命中。</Text>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>引用核对</Text>　每句编号回查原文段落，同时给出引用覆盖率。</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ width: 369, height: 372, background: '#F7F9FC', borderTop: '4px solid #4A85BE', padding: '22px 22px' }}>
+      <Box style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#1A3358' }}>首页</Text>
+        <Text style={{ fontSize: 14, color: '#4A73A8', fontWeight: 'bold', marginLeft: 10 }}>运行监控</Text>
+      </Box>
+      <Box style={{ flexDirection: 'column', gap: 14, marginTop: 18 }}>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>语料规模</Text>　三个库的文档数与片段数，入库完成后可直接对账。</Text>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>连通状态</Text>　生成、翻译、嵌入三类端点是否可用，异常时标红。</Text>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.6 }}><Text style={{ fontWeight: 'bold', color: '#1A3358' }}>资源与日志</Text>　CPU、内存、显存、磁盘占用，按时间倒序的请求记录。</Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ marginTop: 26, width: 1160, background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '12px 18px' }}>
+    <Text style={{ fontSize: 16, color: '#1A3358', lineHeight: 1.5 }}>配置错在前台看得出来，链路断在对话页查得出来，服务挂了在首页看得到。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>02 后台能力　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>10</Text>
+  </Box>
+</Slide>

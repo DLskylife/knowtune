@@ -1,0 +1,66 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>功能总览：后台五个页面与前台三个模块</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 12 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 40, marginTop: 24, width: 1160 }}>
+    <Box style={{ width: 560, flexDirection: 'column' }}>
+      <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#234B80', letterSpacing: 1, marginBottom: 12 }}>后台五个页面 · 一条配置链，每步留一个产物</Text>
+
+      <Box style={{ height: 72, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #1A3358', padding: '0 16px', marginBottom: 9 }}>
+        <Text style={{ width: 40, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>S1</Text>
+        <Text style={{ width: 110, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>知识库</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>产物：可检索语料，46 篇切成 507 段</Text>
+      </Box>
+      <Box style={{ height: 72, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #234B80', padding: '0 16px', marginBottom: 9 }}>
+        <Text style={{ width: 40, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>S2</Text>
+        <Text style={{ width: 110, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>模型</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>产物：可调用的生成与翻译模型</Text>
+      </Box>
+      <Box style={{ height: 72, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #2C5A95', padding: '0 16px', marginBottom: 9 }}>
+        <Text style={{ width: 40, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>S3</Text>
+        <Text style={{ width: 110, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>站点</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>产物：三个实例入口，各自绑定模型</Text>
+      </Box>
+      <Box style={{ height: 72, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #3A6FAA', padding: '0 16px', marginBottom: 9 }}>
+        <Text style={{ width: 40, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>S4</Text>
+        <Text style={{ width: 110, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>对话</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>产物：联调记录，含召回、引用与耗时</Text>
+      </Box>
+      <Box style={{ height: 72, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #4A85BE', padding: '0 16px' }}>
+        <Text style={{ width: 40, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>S5</Text>
+        <Text style={{ width: 110, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>首页</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>产物：运行状态、资源占用与日志</Text>
+      </Box>
+    </Box>
+
+    <Box style={{ width: 560, flexDirection: 'column' }}>
+      <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#234B80', letterSpacing: 1, marginBottom: 12 }}>前台三个模块</Text>
+
+      <Box style={{ height: 95, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #1A3358', padding: '0 16px', marginBottom: 9 }}>
+        <Text style={{ width: 150, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>维医知识问答</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>检索维医知识库，引用可回到原文段落</Text>
+      </Box>
+      <Box style={{ height: 95, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #234B80', padding: '0 16px', marginBottom: 9 }}>
+        <Text style={{ width: 150, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>古籍知识问答</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>同一引擎，知识库换为古籍原文</Text>
+      </Box>
+      <Box style={{ height: 95, flexDirection: 'row', alignItems: 'center', background: 'rgba(35,75,128,0.05)', borderRadius: 6, borderLeft: '4px solid #C58B4A', padding: '0 16px', marginBottom: 9 }}>
+        <Text style={{ width: 150, fontSize: 20, fontWeight: 'bold', color: '#1A3358' }}>预问诊</Text>
+        <Text style={{ width: 372, fontSize: 15, color: '#4A5361', lineHeight: 1.5 }}>不检索知识库，用后台微调的模型采集症状</Text>
+      </Box>
+      <Box style={{ height: 95, flexDirection: 'column', justifyContent: 'center', background: 'rgba(78,138,107,0.08)', borderRadius: 6, borderLeft: '4px solid #4E8A6B', padding: '0 16px' }}>
+        <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#3D7157' }}>贯穿三个模块：中维双语对照</Text>
+        <Text style={{ fontSize: 15, color: '#3C4450', lineHeight: 1.5, marginTop: 4 }}>界面文案与答案正文可整体切换，另附体质自测问卷。</Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ marginTop: 18, width: 1160, height: 50, background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '0 18px', flexDirection: 'row', alignItems: 'center' }}>
+    <Text style={{ fontSize: 16, color: '#1A3358' }}>后台承担配置与维护，前台承担对外服务；两者共用同一条链路：双路召回 → 融合精排 → 流式生成 → 引用校验。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>01 系统概览　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>05</Text>
+  </Box>
+</Slide>

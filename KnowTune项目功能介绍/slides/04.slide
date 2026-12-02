@@ -1,0 +1,70 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>技术来源：开源组件与自研范围</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 12 }} />
+
+  <Box style={{ flexDirection: 'row', width: 1160, marginTop: 26, paddingBottom: 10, borderBottom: '1px solid #1A3358' }}>
+    <Text style={{ width: 140, fontSize: 14, color: '#8A93A0', letterSpacing: 1 }}>环　节</Text>
+    <Text style={{ width: 410, fontSize: 14, color: '#8A93A0', letterSpacing: 1 }}>组　件</Text>
+    <Text style={{ width: 200, fontSize: 14, color: '#8A93A0', letterSpacing: 1 }}>来　源</Text>
+    <Text style={{ width: 350, fontSize: 14, color: '#8A93A0', letterSpacing: 1 }}>系统作用</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', width: 1160, height: 54, borderBottom: '1px solid #E6EBF1' }}>
+    <Text style={{ width: 140, fontSize: 17, fontWeight: 'bold', color: '#1A3358' }}>文档抽取</Text>
+    <Text style={{ width: 410, fontSize: 15, color: '#26282E', fontFamily: 'Arial' }}>pypdf · python-docx · openpyxl · python-pptx</Text>
+    <Text style={{ width: 200, fontSize: 15, color: '#4A5361' }}>开源库（PyPI）</Text>
+    <Text style={{ width: 350, fontSize: 15, color: '#4A5361' }}>按格式抽取纯文本</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', width: 1160, height: 54, borderBottom: '1px solid #E6EBF1' }}>
+    <Text style={{ width: 140, fontSize: 17, fontWeight: 'bold', color: '#1A3358' }}>中文分词</Text>
+    <Text style={{ width: 410, fontSize: 15, color: '#26282E', fontFamily: 'Arial' }}>jieba</Text>
+    <Text style={{ width: 200, fontSize: 15, color: '#4A5361' }}>开源（MIT）</Text>
+    <Text style={{ width: 350, fontSize: 15, color: '#4A5361' }}>入库前预分词，写入全文索引</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', width: 1160, height: 54, borderBottom: '1px solid #E6EBF1' }}>
+    <Text style={{ width: 140, fontSize: 17, fontWeight: 'bold', color: '#1A3358' }}>全文检索</Text>
+    <Text style={{ width: 410, fontSize: 15, color: '#26282E', fontFamily: 'Arial' }}>SQLite FTS5 · bm25()</Text>
+    <Text style={{ width: 200, fontSize: 15, color: '#4A5361' }}>SQLite 内置</Text>
+    <Text style={{ width: 350, fontSize: 15, color: '#4A5361' }}>关键词路打分排序</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', width: 1160, height: 54, borderBottom: '1px solid #E6EBF1' }}>
+    <Text style={{ width: 140, fontSize: 17, fontWeight: 'bold', color: '#1A3358' }}>语义嵌入</Text>
+    <Text style={{ width: 410, fontSize: 15, color: '#26282E', fontFamily: 'Arial' }}>BAAI/bge-small-zh-v1.5</Text>
+    <Text style={{ width: 200, fontSize: 15, color: '#4A5361' }}>智源 BAAI 开源</Text>
+    <Text style={{ width: 350, fontSize: 15, color: '#4A5361' }}>生成 512 维向量，支持 CPU 推理</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', width: 1160, height: 54, borderBottom: '1px solid #E6EBF1' }}>
+    <Text style={{ width: 140, fontSize: 17, fontWeight: 'bold', color: '#1A3358' }}>精细复判</Text>
+    <Text style={{ width: 410, fontSize: 15, color: '#26282E', fontFamily: 'Arial' }}>BAAI/bge-reranker-base</Text>
+    <Text style={{ width: 200, fontSize: 15, color: '#4A5361' }}>智源 BAAI 开源</Text>
+    <Text style={{ width: 350, fontSize: 15, color: '#4A5361' }}>候选逐条重排，保留前 8 条</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', width: 1160, height: 54, borderBottom: '1px solid #E6EBF1' }}>
+    <Text style={{ width: 140, fontSize: 17, fontWeight: 'bold', color: '#1A3358' }}>服务与存储</Text>
+    <Text style={{ width: 410, fontSize: 15, color: '#26282E', fontFamily: 'Arial' }}>FastAPI · uvicorn · SQLite WAL</Text>
+    <Text style={{ width: 200, fontSize: 15, color: '#4A5361' }}>开源</Text>
+    <Text style={{ width: 350, fontSize: 15, color: '#4A5361' }}>接口与流式输出，单文件持久化</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', width: 1160, height: 54, borderBottom: '1px solid #E6EBF1' }}>
+    <Text style={{ width: 140, fontSize: 17, fontWeight: 'bold', color: '#1A3358' }}>生成与翻译</Text>
+    <Text style={{ width: 410, fontSize: 15, color: '#26282E', fontFamily: 'Arial' }}>DeepSeek（阿里云）· NiuTrans · llama.cpp</Text>
+    <Text style={{ width: 200, fontSize: 15, color: '#4A5361' }}>商用 API / 开源</Text>
+    <Text style={{ width: 350, fontSize: 15, color: '#4A5361' }}>答案生成、中维翻译与本机推理</Text>
+  </Box>
+
+  <Box style={{ marginTop: 22, width: 1160, flexDirection: 'row', alignItems: 'flex-start', background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '14px 18px' }}>
+    <Text style={{ width: 96, fontSize: 16, fontWeight: 'bold', color: '#234B80' }}>自研部分</Text>
+    <Text style={{ width: 1020, fontSize: 16, color: '#1A3358', lineHeight: 1.55 }}>切块策略、加权融合、拒答阈值、引用校验、支撑度判定与站点编排。组件均为公开获取，自研部分为处理链路的编排与校验；该链路在各页面的落位见后续章节。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>01 系统概览　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>04</Text>
+  </Box>
+</Slide>

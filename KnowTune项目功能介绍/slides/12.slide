@@ -1,0 +1,52 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>前台三个模块与后台的对应关系</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 12 }} />
+  <Text style={{ fontSize: 16, color: '#4A5361', marginTop: 14, lineHeight: 1.5 }}>前两个模块检索知识库，并用后台配置的通用模型作答；第三个模块不检索，由后台单独微调的模型完成采集。</Text>
+
+  <Box style={{ flexDirection: 'row', marginTop: 18, width: 1160, paddingBottom: 8, borderBottom: '1px solid #D3DBE5' }}>
+    <Text style={{ width: 210, fontSize: 14, color: '#8A93A0', letterSpacing: 1 }}>模块</Text>
+    <Text style={{ width: 470, fontSize: 14, color: '#8A93A0', letterSpacing: 1 }}>做什么</Text>
+    <Text style={{ flex: 1, fontSize: 14, color: '#8A93A0', letterSpacing: 1 }}>依赖后台哪一部分</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', height: 104, width: 1160, borderBottom: '1px solid #E4EAF2' }}>
+    <Box style={{ width: 210, flexDirection: 'row', alignItems: 'center' }}>
+      <Text style={{ width: 26, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>01</Text>
+      <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1A3358' }}>维医知识问答</Text>
+    </Box>
+    <Text style={{ width: 470, fontSize: 16, color: '#3C4450', lineHeight: 1.6, paddingRight: 20 }}>检索维医指南与常见病语料作答，每句带引用编号</Text>
+    <Text style={{ flex: 1, fontSize: 16, color: '#234B80', lineHeight: 1.6 }}>知识库 A（46 篇 / 507 段）+ 通用生成模型</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', height: 104, width: 1160, borderBottom: '1px solid #E4EAF2' }}>
+    <Box style={{ width: 210, flexDirection: 'row', alignItems: 'center' }}>
+      <Text style={{ width: 26, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>02</Text>
+      <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1A3358' }}>古籍知识问答</Text>
+    </Box>
+    <Text style={{ width: 470, fontSize: 16, color: '#3C4450', lineHeight: 1.6, paddingRight: 20 }}>检索经典原文作答，方药与穴位照原文呈现</Text>
+    <Text style={{ flex: 1, fontSize: 16, color: '#234B80', lineHeight: 1.6 }}>知识库 B（5 部 / 1,120 段）+ 同一通用生成模型</Text>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', alignItems: 'center', height: 104, width: 1160, borderBottom: '1px solid #E4EAF2' }}>
+    <Box style={{ width: 210, flexDirection: 'row', alignItems: 'center' }}>
+      <Text style={{ width: 26, fontSize: 14, color: '#C58B4A', fontFamily: 'Arial' }}>03</Text>
+      <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#1A3358' }}>预问诊</Text>
+    </Box>
+    <Text style={{ width: 470, fontSize: 16, color: '#3C4450', lineHeight: 1.6, paddingRight: 20 }}>多轮对话采集症状，按六个字段生成就诊小结</Text>
+    <Text style={{ flex: 1, fontSize: 16, color: '#8A6A3C', lineHeight: 1.6 }}>后台微调的 Qwen-7B-MedQA 模型，不检索知识库</Text>
+  </Box>
+
+  <Box style={{ marginTop: 18, width: 1160, flexDirection: 'row', alignItems: 'center', background: 'rgba(78,138,107,0.08)', borderLeft: '4px solid #4E8A6B', padding: '14px 18px' }}>
+    <Text style={{ width: 150, fontSize: 16, fontWeight: 'bold', color: '#3D7157' }}>贯穿三个模块</Text>
+    <Text style={{ flex: 1, fontSize: 16, color: '#1A3358', lineHeight: 1.55 }}>中维双语对照：界面文案与答案正文可整页切换，古籍译文同开关；维语支持拉丁转写与字母表点选输入。</Text>
+  </Box>
+
+  <Box style={{ marginTop: 14, width: 1160, background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '11px 16px' }}>
+    <Text style={{ fontSize: 16, color: '#1A3358', lineHeight: 1.5 }}>后台不直接面向患者，但三个模块能答什么、怎么答，都由后台的语料与模型决定。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>03 前台板块　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>12</Text>
+  </Box>
+</Slide>

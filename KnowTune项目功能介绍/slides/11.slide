@@ -1,0 +1,48 @@
+<Slide style={{ width: 1280, height: 720, padding: 0, background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Box style={{ position: 'absolute', left: 0, top: 0, width: 430, height: 720, background: '#1A3358' }} />
+  <Box style={{ position: 'absolute', left: 430, top: 0, width: 4, height: 720, background: '#234B80' }} />
+  <Text style={{ position: 'absolute', left: 72, top: 104, fontSize: 15, color: '#7FA3CC', fontFamily: 'Arial', letterSpacing: 4 }}>CHAPTER 03</Text>
+  <Text style={{ position: 'absolute', left: 66, top: 142, fontSize: 116, fontWeight: 'bold', color: '#FFFFFF', fontFamily: 'Arial', lineHeight: 1 }}>03</Text>
+  <Box style={{ position: 'absolute', left: 72, top: 306, width: 64, height: 4, background: '#4A85BE' }} />
+  <Text style={{ position: 'absolute', left: 72, top: 336, fontSize: 38, fontWeight: 'bold', color: '#FFFFFF' }}>前台板块</Text>
+  <Text style={{ position: 'absolute', left: 72, top: 404, width: 280, fontSize: 15, color: '#A9C3DF', lineHeight: 1.75 }}>前台共三个模块，分别对应两套语料和一套微调模型；中维双语对照贯穿三者。</Text>
+
+  <Text style={{ position: 'absolute', left: 516, top: 96, fontSize: 14, color: '#8A93A0', letterSpacing: 2 }}>本章内容</Text>
+
+  <Box style={{ position: 'absolute', left: 516, top: 136, width: 690, flexDirection: 'row', alignItems: 'center' }}>
+    <Text style={{ width: 62, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>P12</Text>
+    <Text style={{ width: 250, fontSize: 21, fontWeight: 'bold', color: '#1A3358' }}>三个模块与后台的关系</Text>
+    <Text style={{ flex: 1, fontSize: 15, color: '#3C4450' }}>每个模块用到后台的哪一部分</Text>
+  </Box>
+  <Box style={{ position: 'absolute', left: 516, top: 192, width: 690, height: 1, background: '#E4EAF2' }} />
+
+  <Box style={{ position: 'absolute', left: 516, top: 218, width: 690, flexDirection: 'row', alignItems: 'center' }}>
+    <Text style={{ width: 62, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>P13</Text>
+    <Text style={{ width: 250, fontSize: 21, fontWeight: 'bold', color: '#1A3358' }}>维医知识问答</Text>
+    <Text style={{ flex: 1, fontSize: 15, color: '#3C4450' }}>检索维医知识库作答，带引用与双语</Text>
+  </Box>
+  <Box style={{ position: 'absolute', left: 516, top: 274, width: 690, height: 1, background: '#E4EAF2' }} />
+
+  <Box style={{ position: 'absolute', left: 516, top: 300, width: 690, flexDirection: 'row', alignItems: 'center' }}>
+    <Text style={{ width: 62, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>P14</Text>
+    <Text style={{ width: 250, fontSize: 21, fontWeight: 'bold', color: '#1A3358' }}>古籍知识问答</Text>
+    <Text style={{ flex: 1, fontSize: 15, color: '#3C4450' }}>检索古籍库作答，术语保留原文</Text>
+  </Box>
+  <Box style={{ position: 'absolute', left: 516, top: 356, width: 690, height: 1, background: '#E4EAF2' }} />
+
+  <Box style={{ position: 'absolute', left: 516, top: 382, width: 690, flexDirection: 'row', alignItems: 'center' }}>
+    <Text style={{ width: 62, fontSize: 14, color: '#82A1C4', fontFamily: 'Arial' }}>P15</Text>
+    <Text style={{ width: 250, fontSize: 21, fontWeight: 'bold', color: '#1A3358' }}>预问诊</Text>
+    <Text style={{ flex: 1, fontSize: 15, color: '#3C4450' }}>不检索知识库，由微调模型采集并生成小结</Text>
+  </Box>
+  <Box style={{ position: 'absolute', left: 516, top: 438, width: 690, height: 1, background: '#E4EAF2' }} />
+
+  <Box style={{ position: 'absolute', left: 516, top: 468, width: 690, background: 'rgba(35,75,128,0.06)', borderLeft: '4px solid #234B80', padding: '16px 20px' }}>
+    <Text style={{ fontSize: 16, color: '#1A3358', lineHeight: 1.6 }}>前两个模块共用知识库与后台配置的通用模型，第三个模块用后台单独微调的模型。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>03 前台板块　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>11</Text>
+  </Box>
+</Slide>

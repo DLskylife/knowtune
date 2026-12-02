@@ -1,0 +1,22 @@
+<Slide style={{ width: 1280, height: 720, padding: 0, background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Box style={{ position: 'absolute', left: 0, top: 0, width: 1280, height: 8, background: '#1A3358' }} />
+  <Box style={{ position: 'absolute', left: 0, top: 0, width: 360, height: 8, background: '#4A85BE' }} />
+
+  {/* 右侧几何装饰：呼应封面右侧深色块的同心圆 */}
+  <Box style={{ position: 'absolute', left: 870, top: 168, width: 300, height: 300, borderRadius: 150, border: '2px solid #D3DBE5' }} />
+  <Box style={{ position: 'absolute', left: 920, top: 218, width: 200, height: 200, borderRadius: 100, border: '2px solid rgba(35,75,128,0.18)' }} />
+  <Box style={{ position: 'absolute', left: 975, top: 273, width: 90, height: 90, borderRadius: 45, background: 'rgba(35,75,128,0.08)' }} />
+  <Box style={{ position: 'absolute', left: 836, top: 244, width: 1, height: 232, background: '#D3DBE5' }} />
+
+  <Box style={{ position: 'absolute', left: 120, top: 232, width: 700, flexDirection: 'column' }}>
+    <Text style={{ fontSize: 14, color: '#4A73A8', letterSpacing: 6 }}>KNOWTUNE　·　LOCAL　RAG</Text>
+    <Text style={{ fontSize: 104, fontWeight: 'bold', color: '#1A3358', letterSpacing: 16, marginTop: 18 }}>谢谢</Text>
+    <Box style={{ width: 88, height: 4, background: '#234B80', marginTop: 28 }} />
+    <Text style={{ fontSize: 20, color: '#5A6472', marginTop: 24, letterSpacing: 4 }}>欢迎提问</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 30, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>19</Text>
+  </Box>
+</Slide>

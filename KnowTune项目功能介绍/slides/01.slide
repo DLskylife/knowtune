@@ -1,0 +1,37 @@
+<Slide style={{ width: 1280, height: 720, padding: 0, background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Box style={{ position: 'absolute', right: 0, top: 0, width: 420, height: 720, background: '#1A3358' }} />
+  <Text style={{ position: 'absolute', right: 60, top: 88, width: 300, textAlign: 'right', fontSize: 13, color: 'rgba(255,255,255,0.50)', letterSpacing: 3 }}>CONTENTS</Text>
+
+  <Box style={{ position: 'absolute', right: 60, top: 126, width: 300, flexDirection: 'column' }}>
+    <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingTop: 14, paddingBottom: 14, borderBottom: '1px solid rgba(255,255,255,0.14)' }}>
+      <Text style={{ fontSize: 15, color: 'rgba(255,255,255,0.62)', marginRight: 12 }}>系统概览</Text>
+      <Text style={{ fontSize: 15, color: '#FFFFFF', fontFamily: 'Arial' }}>01</Text>
+    </Box>
+    <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingTop: 14, paddingBottom: 14, borderBottom: '1px solid rgba(255,255,255,0.14)' }}>
+      <Text style={{ fontSize: 15, color: 'rgba(255,255,255,0.62)', marginRight: 12 }}>后台能力</Text>
+      <Text style={{ fontSize: 15, color: '#FFFFFF', fontFamily: 'Arial' }}>02</Text>
+    </Box>
+    <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingTop: 14, paddingBottom: 14, borderBottom: '1px solid rgba(255,255,255,0.14)' }}>
+      <Text style={{ fontSize: 15, color: 'rgba(255,255,255,0.62)', marginRight: 12 }}>前台板块</Text>
+      <Text style={{ fontSize: 15, color: '#FFFFFF', fontFamily: 'Arial' }}>03</Text>
+    </Box>
+    <Box style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingTop: 14, paddingBottom: 14, borderBottom: '1px solid rgba(255,255,255,0.14)' }}>
+      <Text style={{ fontSize: 15, color: 'rgba(255,255,255,0.62)', marginRight: 12 }}>现状与计划</Text>
+      <Text style={{ fontSize: 15, color: '#FFFFFF', fontFamily: 'Arial' }}>04</Text>
+    </Box>
+  </Box>
+
+  <Text style={{ position: 'absolute', right: 60, bottom: 74, width: 300, textAlign: 'right', fontSize: 13, color: 'rgba(255,255,255,0.45)', letterSpacing: 1 }}>后台 :8013　/　前台 :8800</Text>
+
+  <Box style={{ position: 'relative', width: 860, height: 720, padding: '104px 80px 0 80px', flexDirection: 'column' }}>
+    <Text style={{ fontSize: 14, color: '#4A73A8', letterSpacing: 3 }}>KNOWTUNE　·　LOCAL　RAG</Text>
+    <Text style={{ fontSize: 54, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.3, marginTop: 24, letterSpacing: 1 }}>基于 RAG 的</Text>
+    <Text style={{ fontSize: 54, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.3, marginTop: 2, letterSpacing: 1 }}>维吾尔语问答系统</Text>
+    <Box style={{ width: 56, height: 4, background: '#234B80', marginTop: 26 }} />
+    <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#234B80', marginTop: 22 }}>KnowTune · 功能介绍与第三次项目汇报</Text>
+    <Text style={{ fontSize: 19, color: '#26282E', lineHeight: 1.7, marginTop: 14 }}>
+      文档导入后形成可检索知识库；答案逐句标注来源，可回溯原文。
+    </Text>
+    <Text style={{ fontSize: 15, color: '#8A93A0', marginTop: 46, letterSpacing: 1 }}>2026-12-02　·　KnowTune 项目组</Text>
+  </Box>
+</Slide>

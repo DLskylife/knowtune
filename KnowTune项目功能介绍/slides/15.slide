@@ -1,0 +1,53 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>预问诊：症状采集与就诊小结生成</Text>
+  <Text style={{ fontSize: 15, color: '#8A6A3C', marginTop: 6 }}>独立链路 · 预问诊　——　不检索知识库，由本机微调的 MedQA 模型采集症状</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 10 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 40, marginTop: 16, width: 1160 }}>
+    <Box style={{ width: 560, flexDirection: 'column' }}>
+      <Box style={{ width: 560, height: 392, border: '1px solid #D3DBE5', borderRadius: 8, overflow: 'hidden', background: '#F7F4EC' }}>
+        <Image src="assets/shot_pv.png" style={{ width: 560, height: 392, objectFit: 'cover' }} />
+      </Box>
+      <Text style={{ fontSize: 14, color: '#8A93A0', marginTop: 10 }}>就诊小结：主诉、病程、伴随症状、建议科室、急缓与就诊建议六栏。</Text>
+    </Box>
+
+    <Box style={{ width: 560, flexDirection: 'column', gap: 14 }}>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 26, fontSize: 15, color: '#C58B4A', fontFamily: 'Arial', lineHeight: 1.6 }}>01</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>采集范围</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>纯对话采集，不检索知识库、不设分诊规则，仅记录用户陈述的病情。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 26, fontSize: 15, color: '#C58B4A', fontFamily: 'Arial', lineHeight: 1.6 }}>02</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>本机微调模型</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>推理走后台单独微调的 Qwen-7B-MedQA 模型，患者原话不出本机；结束时展示免责提示。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 26, fontSize: 15, color: '#C58B4A', fontFamily: 'Arial', lineHeight: 1.6 }}>03</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>多轮采集与汇总</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>通过多轮问答补充细节，最终按六个固定字段生成小结，未采集项标注「未采集」。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 26, fontSize: 15, color: '#C58B4A', fontFamily: 'Arial', lineHeight: 1.6 }}>04</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>小结导出</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>小结可复制或下载为 txt 交由医生；支持中、维、英三语，翻译失败时回退中文。</Text>
+        </Box>
+      </Box>
+      <Box style={{ marginTop: 2, background: 'rgba(138,106,60,0.08)', borderLeft: '4px solid #C58B4A', padding: '10px 14px' }}>
+        <Text style={{ fontSize: 15, color: '#6B4E28', lineHeight: 1.5 }}>页面标注「不构成诊断或治疗建议」，最终判断由医生作出。</Text>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>03 前台板块　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>15</Text>
+  </Box>
+</Slide>

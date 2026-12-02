@@ -1,0 +1,49 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>系统实测参数</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 12 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 22, marginTop: 32, width: 1160 }}>
+    <Box style={{ width: 372, height: 190, background: '#F4F6F9', borderRadius: 10, padding: '24px 22px', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Text style={{ fontSize: 16, color: '#4A73A8' }}>服务可用性</Text>
+      <Text style={{ fontSize: 42, fontWeight: 'bold', color: '#1A3358', fontFamily: 'Arial', lineHeight: 1.1 }}>100%</Text>
+      <Text style={{ fontSize: 14, color: '#5A6472', lineHeight: 1.5 }}>60 次健康检查全部通过，前后台各 30 次</Text>
+    </Box>
+    <Box style={{ width: 372, height: 190, background: '#F4F6F9', borderRadius: 10, padding: '24px 22px', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Text style={{ fontSize: 16, color: '#4A73A8' }}>检索响应</Text>
+      <Text style={{ fontSize: 42, fontWeight: 'bold', color: '#1A3358', fontFamily: 'Arial', lineHeight: 1.1 }}>0.36 秒</Text>
+      <Text style={{ fontSize: 14, color: '#5A6472', lineHeight: 1.5 }}>20 次双库检索平均，最慢一次 1.1 秒</Text>
+    </Box>
+    <Box style={{ width: 372, height: 190, background: '#F4F6F9', borderRadius: 10, padding: '24px 22px', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Text style={{ fontSize: 16, color: '#4A73A8' }}>问答完成</Text>
+      <Text style={{ fontSize: 42, fontWeight: 'bold', color: '#1A3358', fontFamily: 'Arial', lineHeight: 1.1 }}>约 7 秒</Text>
+      <Text style={{ fontSize: 14, color: '#5A6472', lineHeight: 1.5 }}>4 次完整问答，首字约 4 秒出现</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ flexDirection: 'row', gap: 22, marginTop: 22, width: 1160 }}>
+    <Box style={{ width: 372, height: 190, background: '#F4F6F9', borderRadius: 10, padding: '24px 22px', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Text style={{ fontSize: 16, color: '#4A73A8' }}>并发能力</Text>
+      <Text style={{ fontSize: 42, fontWeight: 'bold', color: '#1A3358', fontFamily: 'Arial', lineHeight: 1.1 }}>8 / 8</Text>
+      <Text style={{ fontSize: 14, color: '#5A6472', lineHeight: 1.5 }}>8 个检索请求同时发起，3.8 秒内全部完成</Text>
+    </Box>
+    <Box style={{ width: 372, height: 190, background: '#F4F6F9', borderRadius: 10, padding: '24px 22px', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Text style={{ fontSize: 16, color: '#4A73A8' }}>后台内存</Text>
+      <Text style={{ fontSize: 42, fontWeight: 'bold', color: '#1A3358', fontFamily: 'Arial', lineHeight: 1.1 }}>693 MB</Text>
+      <Text style={{ fontSize: 14, color: '#5A6472', lineHeight: 1.5 }}>2170 次采样峰值，单机单进程运行</Text>
+    </Box>
+    <Box style={{ width: 372, height: 190, background: '#F4F6F9', borderRadius: 10, padding: '24px 22px', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <Text style={{ fontSize: 16, color: '#4A73A8' }}>接口规模</Text>
+      <Text style={{ fontSize: 42, fontWeight: 'bold', color: '#1A3358', fontFamily: 'Arial', lineHeight: 1.1 }}>90 个</Text>
+      <Text style={{ fontSize: 14, color: '#5A6472', lineHeight: 1.5 }}>79 条路径，来自后台 OpenAPI 实测</Text>
+    </Box>
+  </Box>
+
+  <Box style={{ marginTop: 26, width: 1160, background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '14px 18px' }}>
+    <Text style={{ fontSize: 17, color: '#1A3358', lineHeight: 1.5 }}>2026-12-02 本机实测；问答为流式输出、边生成边显示，耗时按完整收尾统计。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>04 现状与计划　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>17</Text>
+  </Box>
+</Slide>

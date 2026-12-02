@@ -1,0 +1,53 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>后续计划：语料扩充与链路优化</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 12 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 30, marginTop: 30, width: 1160 }}>
+    <Box style={{ width: 565, height: 372, background: '#234B80', borderRadius: 10, padding: '26px 30px', flexDirection: 'column' }}>
+      <Text style={{ fontSize: 13, color: '#B9CBE2', letterSpacing: 2 }}>方向一</Text>
+      <Text style={{ fontSize: 25, fontWeight: 'bold', color: '#FFFFFF', marginTop: 6 }}>语料扩充</Text>
+      <Box style={{ marginTop: 20, flexDirection: 'column', gap: 16 }}>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' }}>药材与方剂库入库</Text>
+          <Text style={{ fontSize: 15, color: '#C7D8EB', lineHeight: 1.45, marginTop: 4 }}>26,578 块数据进检索范围，方剂组成与剂量可被直接引用。</Text>
+        </Box>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' }}>古籍章节补全</Text>
+          <Text style={{ fontSize: 15, color: '#C7D8EB', lineHeight: 1.45, marginTop: 4 }}>补齐卷次与出处元数据，引用可落到具体篇章而非整部。</Text>
+        </Box>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' }}>维医语料续补</Text>
+          <Text style={{ fontSize: 15, color: '#C7D8EB', lineHeight: 1.45, marginTop: 4 }}>在高血压之外补充常见病指南与问答对，扩大可答范围。</Text>
+        </Box>
+      </Box>
+    </Box>
+
+    <Box style={{ width: 565, height: 372, background: '#2C5A95', borderRadius: 10, padding: '26px 30px', flexDirection: 'column' }}>
+      <Text style={{ fontSize: 13, color: '#C5D6E8', letterSpacing: 2 }}>方向二</Text>
+      <Text style={{ fontSize: 25, fontWeight: 'bold', color: '#FFFFFF', marginTop: 6 }}>链路优化</Text>
+      <Box style={{ marginTop: 20, flexDirection: 'column', gap: 16 }}>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' }}>查询改写</Text>
+          <Text style={{ fontSize: 15, color: '#DCE8F4', lineHeight: 1.45, marginTop: 4 }}>把「胃不舒服」这类笼统表述补成症状描述，再送检索。</Text>
+        </Box>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' }}>指代还原</Text>
+          <Text style={{ fontSize: 15, color: '#DCE8F4', lineHeight: 1.45, marginTop: 4 }}>解析「它」「这个」等指代，多轮追问不丢主语。</Text>
+        </Box>
+        <Box style={{ flexDirection: 'column' }}>
+          <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FFFFFF' }}>跨会话检索</Text>
+          <Text style={{ fontSize: 15, color: '#DCE8F4', lineHeight: 1.45, marginTop: 4 }}>回查历史会话依据，同一患者的多次提问可复用上下文。</Text>
+        </Box>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ marginTop: 26, width: 1160, height: 58, background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '0 20px', flexDirection: 'row', alignItems: 'center' }}>
+    <Text style={{ fontSize: 19, color: '#1A3358' }}>语料规模决定答案的覆盖范围，链路质量决定答案的准确程度。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>04 现状与计划　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>18</Text>
+  </Box>
+</Slide>

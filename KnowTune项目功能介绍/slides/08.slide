@@ -1,0 +1,54 @@
+<Slide style={{ width: 1280, height: 720, padding: '52px 60px 0 60px', background: '#FFFFFF', position: 'relative', overflow: 'hidden', fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif' }}>
+  <Text style={{ fontSize: 33, fontWeight: 'bold', color: '#1A3358', lineHeight: 1.25 }}>知识库页面：文档导入、切块与索引管理</Text>
+  <Text style={{ fontSize: 15, color: '#4A73A8', marginTop: 6 }}>STEP 1 · 数据入库　——　为后续环节提供可检索的语料</Text>
+  <Box style={{ width: '100%', height: 1, background: '#D3DBE5', marginTop: 10 }} />
+
+  <Box style={{ flexDirection: 'row', gap: 40, marginTop: 16, width: 1160 }}>
+    <Box style={{ width: 600, flexDirection: 'column' }}>
+      <Box style={{ width: 600, height: 420, border: '1px solid #D3DBE5', borderRadius: 8, overflow: 'hidden', background: '#0B1521' }}>
+        <Image src="assets/shot_kb.png" style={{ width: 600, height: 420, objectFit: 'cover' }} />
+      </Box>
+      <Text style={{ fontSize: 14, color: '#8A93A0', marginTop: 10 }}>维医库参数页：46 篇文档切分为 507 个文本块，向量构建进度 100%。</Text>
+    </Box>
+
+    <Box style={{ width: 520, flexDirection: 'column', gap: 14 }}>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>01</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>格式识别</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>PDF、Word、Excel、PPT、Markdown、TXT 与源码；扫描件会提示需要 OCR。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>02</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>导入方式</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>单篇上传、批量网址、目录递归三种入口；清洗只在内存里做，源文件不动。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>03</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>切块建索引</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>每块可预览、编辑、拆分、合并与隐藏，重建索引原子切换，不影响在线问答。</Text>
+        </Box>
+      </Box>
+      <Box style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ width: 24, fontSize: 15, color: '#82A1C4', fontFamily: 'Arial', lineHeight: 1.6 }}>04</Text>
+        <Box style={{ flex: 1 }}>
+          <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#1A3358' }}>入库后检索验证</Text>
+          <Text style={{ fontSize: 16, color: '#3C4450', lineHeight: 1.6, marginTop: 4 }}>同页可直接提问验证召回结果；若不匹配，返回上一步调整切块，无需在前台反复测试。</Text>
+        </Box>
+      </Box>
+    </Box>
+  </Box>
+
+  <Box style={{ marginTop: 16, width: 1160, background: 'rgba(35,75,128,0.07)', borderLeft: '4px solid #234B80', padding: '11px 16px' }}>
+    <Text style={{ fontSize: 16, color: '#1A3358', lineHeight: 1.5 }}>入库后的语料供前台维医与古籍两个模块检索；语料覆盖范围决定答案能回答到哪里。</Text>
+  </Box>
+
+  <Box style={{ position: 'absolute', left: 60, right: 60, bottom: 24, flexDirection: 'row', justifyContent: 'space-between' }}>
+    <Text style={{ fontSize: 14, color: '#8A93A0' }}>02 后台能力　|　KnowTune · 第三次项目汇报</Text>
+    <Text style={{ fontSize: 14, color: '#8A93A0', fontFamily: 'Arial' }}>08</Text>
+  </Box>
+</Slide>
