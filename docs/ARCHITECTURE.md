@@ -208,7 +208,7 @@ scripts/                  fake_llm.py / get_llama.py / shot_models.py
 
 **采集时行数（2026-11-07，`data/library.db`）**：`chunk` 28020、`document` 32、`embedding` 28552、`kb` 3、`session` 18、`message` 54、`query_log` 110、`feedback` 2。3 个知识库、32 篇文档全部 `ready`、28020 个 chunk、28020 条 512 维向量。`embedding` 比 `chunk` 多，是按 `content_hash` 跨文档 / 跨代次复用向量的结果，不是脏数据。
 
-**统计口径**：前台 `/api/info` 报 `docs=92 / chunks=1711`，是**站点绑定库（kb2 维医 + kb3 古籍）的口径**；后台全局与它一致（本部署只有这两个内容库，另有空的 kb1）。写状态栏时仍要带「哪个口径」，否则多库部署下会出现「文档数对不上」的假故障。
+**统计口径**：前台 `/api/info` 报 `docs=51 / chunks=1627`，是**站点绑定库（kb2 维医 + kb4 古籍）的口径**；后台全局是 52 篇 / 28,205 段，多出来的是不绑前台的 kb3「临床药理（试导入）」（1 篇 OCR 教材，26,578 段）。两个口径本就不等，写状态栏时必须带「哪个口径」，否则会看成「文档数对不上」的假故障。
 
 ### 3.2 向量存 BLOB，而不是单文件
 
