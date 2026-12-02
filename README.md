@@ -188,6 +188,13 @@ knowtune serve [--port 8013]           # 启动 Web UI
 
 **界面文案固定内置**：标题、副标题、欢迎语、示例问题、免责声明、库名由 `instcfg.default_copy(lang)` 按语言给出固定值，实例字段若有人写过就沿用，空的补齐；提示词配置不再管界面文案。
 
+**预问诊刷新不再丢对话，小结关掉还能再打开**（2026-12-02）：用户反馈两个现象——刷新页面就退回一段新对话，前面答过的症状全没了；点「就诊小结」看完关掉，再点就没了。查下来是同一个根因：会话 id 只活在内存里（`pv.sid`），`boot()` 每次从空白起，而小结是挂在会话上的派生物，会话一丢，小结自然跟着丢。
+- 会话 id 落 `localStorage`（`knowtune.site.pv.sid`）。首屏有存档就异步打 `/api/previsit/session/{sid}` 把对话接回来；接不回来（会话过期或后端重启）才真正开新对话，同时把失效存档清掉，免得每次刷新白请求一次。
+- 小结单独存一份（`knowtune.site.pv.summary`，带会话 id 与轮次）。打开时先看本地有没有这段会话的版本：语言没换、轮次没变就直接显示，不必让本机 7B 重跑几十秒；换过语言或又聊了几轮就重新生成——小结是按生成时的语言写的，拿旧语言的稿子顶上去等于答非所问。
+- 清档分两种：刷新只是「清内存、留存档」；用户主动点「重新开始」才连存档一起删。话题变了旧小结当场作废，不会把上一段对话的结论挂到新对话上。
+- 预问诊的生成模型同步从云端换成本机微调的 `Qwen-7b-MedQA-Q4_K_M`（`config/previsit.overrides.yaml`），患者原话不出本机。
+验收：刷新后对话与小结都在；关掉小结再点能原样打开；切「重新开始」后存档清空且不回填旧小结；`verify_docs` 全绿。前台 1.7.79。
+
 **来源只在真引用时出现**（2026-12-01）：用户反馈"有些回答明明没用知识库，界面上却挂着来源"。查下来是两个独立故障叠在同一处，不是同一个 bug：
 - **漏标注**：模型把提示词里的占位符 `[n]` 原样写进正文（实测一条腹痛答案三处全是 `[n]`）。`normalize_cites` 只认 `[n1]` / `[1n]`，前端只认 `[数字]`，于是这三处既不显示小牌、也不算引用。现在 `resolve_placeholders` 按占位符前 32 字的内容与每条资料做 3-gram 重合，回填真实编号（同一句里并排两处也能落到不同条目），对不上就删掉占位——宁可少标，不留 `[n]` 在正文里。
 - **依据资料出错**：下发的 `citations` 一直是 `bundle.citations`，即"喂给模型的候选"而不是"答案真正引用的"。问「你是谁」这种一个编号都没有的回答，来源面板照样列 8 条（维医综述、白癜风指南、焦虑障碍）——界面在替模型认领它没用的资料。现在 `_ground_citations` 只保留 `report.cited_ids` 命中的条目，编号按正文首次出现顺序压实成 1..k（正文与列表始终同一套号，点哪枚牌都落得到）。
@@ -530,6 +537,7 @@ config/                   default / local / models / instances / prompts(.yaml) 
                           previsit.yaml / previsit.overrides.yaml
 data/                    目录骨架 + README 在库；library.db、源语料、模型权重（含 *.gguf）、secrets.json 不进版本库
 docs/                    6 份文档（+ 根 README 共 7 份，见下表）
+KnowTune项目功能介绍/    第三次汇报材料：DESIGN.md（版式规范）/ slides/（19 页 DSL 源）/ 终版 PPTX / 演讲稿两版
 scripts/                  setup.py（一键部署）/ merge_lora.py + build_gguf.py（LoRA→GGUF）/ get_llama.py / verify_docs.py / fake_llm.py / shot_*.py
 tools/llama/              骨架在库，llama-server 二进制按 README 下载
 ```
