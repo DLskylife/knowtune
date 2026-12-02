@@ -94,3 +94,16 @@ tools/llama/*
 !tools/llama/.gitkeep
 # CUDA 版同一套二进制 + cudart（约 1.5GB，本机实验用，不入库）
 tools/llama-cuda/
+
+# 幻灯片工具链的中间产物：渲染缓存、命令日志、按步骤落盘的中间稿
+# （_ppt_rebuild / _ppt_v2 这类是重排时的临时文件，终版另存到汇报材料目录）
+.cache/
+.slidep/
+_ppt_*.pptx
+_serve_*.log
+
+# 汇报材料：只留终版与可复现的源。历史版本、重名副本、旧版文件不入库，
+# 本地都还在，要一起传把下面两行去掉即可。
+KnowTune项目功能介绍/slides_old/
+KnowTune项目功能介绍/*.pptx
+!KnowTune项目功能介绍/基于RAG的维吾尔语问答系统-新版.pptx
